@@ -6,59 +6,61 @@ async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Conte
 function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),3000)}
 function notice(s){$('#notice').textContent=s;$('#notice').hidden=false;setTimeout(()=>$('#notice').hidden=true,4500)}
 function showPage(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$$('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#pageTitle').textContent=({dashboard:"Vue d'ensemble",articles:'Articles & actualités',editions:'Éditions PDF',categories:'Rubriques',settings:'Textes de la page'})[page];if(page==='articles')loadArticles();if(page==='editions')loadEditions();if(page==='categories')loadCategories();if(page==='settings')loadSettings()}
-async function start(){
-  try{
-    const d=await api('/api/auth/me');
-    $('#loginView').hidden=true;
-    $('#appView').hidden=false;
-    $('#adminName').textContent=d.admin.name;
-    await loadDashboard();
+async function start(options = {}) {
+  try {
+    const d = await api('/api/auth/me');
+
+    $('#loginView').hidden = true;
+    $('#appView').hidden = false;
+    $('#adminName').textContent = d.admin.name;
+
+    loadDashboard();
     return true;
-  }catch(error){
-    $('#loginView').hidden=false;
-    $('#appView').hidden=true;
+
+  } catch (error) {
+    $('#loginView').hidden = false;
+    $('#appView').hidden = true;
+
+    if (options.silent === false) {
+      throw error;
+    }
+
     return false;
   }
 }
 // CONNEXION — CORRECTION
-$('#loginForm').addEventListener('submit',async e=>{
+$('#loginForm').addEventListener('submit', async e => {
   e.preventDefault();
 
-  const form=e.currentTarget;
-  const button=form.querySelector('[type="submit"]');
-  const originalText=button?.textContent;
+  const form = e.currentTarget;
+  const button = form.querySelector('[type="submit"]');
+  const originalText = button?.textContent;
 
-  $('#loginError').textContent='';
+  $('#loginError').textContent = '';
 
-  const d=Object.fromEntries(new FormData(form));
+  const data = Object.fromEntries(new FormData(form));
 
-  if(button){
-    button.disabled=true;
-    button.textContent='Connexion en cours...';
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Connexion en cours...';
   }
 
-  try{
-    await api('/api/auth/login',{
-      method:'POST',
-      body:JSON.stringify(d)
+  try {
+    await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(data)
     });
 
-    const connected=await start();
-
-    if(!connected){
-      throw new Error(
-        "Connexion reçue, mais la session n'a pas pu être ouverte. Vérifiez les cookies et la configuration du serveur."
-      );
-    }
+    await start({ silent: false });
 
     form.reset();
 
-  }catch(err){
-    $('#loginError').textContent=err.message;
-  }finally{
-    if(button){
-      button.disabled=false;
-      button.textContent=originalText;
+  } catch (error) {
+    $('#loginError').textContent = error.message;
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = originalText;
     }
   }
 });
