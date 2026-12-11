@@ -10,6 +10,9 @@ const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
 
 const app = express();
+
+// Configuration du proxy HTTPS de Render
+app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 10000);
 const ROOT = __dirname;
 const uploadDir = process.env.UPLOAD_DIR || path.join(ROOT, 'public', 'uploads');
@@ -40,16 +43,45 @@ const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 }, fileFil
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const clean = v => String(v ?? '').trim();
 const publicArticle = a => ({ id:a.id, title:a.title, excerpt:a.excerpt, content:a.content, category:a.category || 'Actualités', imageUrl:a.image_url, featured:!!a.is_featured, readMinutes:a.read_minutes, publishedAt:a.published_at });
-async function auth(req,res,next){
+async function auth(req, res, next) {
   try {
-    const token = req.cookies?.lynaqe_session || req.get('authorization')?.replace(/^Bearer\s+/i,'');
-    if(!token) return res.status(401).json({error:'Connexion requise.'});
-    const [rows] = await pool.query('SELECT a.id,a.name,a.email FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=? AND s.expires_at>NOW()', [sha(token)]);
-    if(!rows.length) return res.status(401).json({error:'Session expirée. Reconnectez-vous.'});
-    req.admin = rows[0]; next();
-  } catch(e){ next(e); }
+    const token =
+      req.cookies?.lynaqe_session ||
+      req.get('authorization')?.replace(/^Bearer\s+/i, '');
+
+    if (!token) {
+      console.log('[AUTH] Aucun cookie de session reçu.');
+      return res.status(401).json({
+        error: 'Cookie de session absent. Reconnectez-vous.'
+      });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT a.id, a.name, a.email
+       FROM admin_sessions s
+       JOIN admins a ON a.id = s.admin_id
+       WHERE s.token_hash = ?
+       AND s.expires_at > NOW()`,
+      [sha(token)]
+    );
+
+    if (!rows.length) {
+      console.log('[AUTH] Cookie reçu, mais session introuvable ou expirée.');
+      return res.status(401).json({
+        error: 'Session introuvable ou expirée. Reconnectez-vous.'
+      });
+    }
+
+    req.admin = rows[0];
+
+    console.log('[AUTH] Session reconnue pour :', req.admin.email);
+
+    next();
+  } catch (e) {
+    console.error('[AUTH] Erreur :', e.message);
+    next(e);
+  }
 }
-app.use((req,res,next)=>{ const raw=req.headers.cookie||''; const m=raw.match(/(?:^|;\s*)lynaqe_session=([^;]+)/); req.cookies={lynaqe_session:m?decodeURIComponent(m[1]):null}; next(); });
 app.get('/api/health', async (req,res)=>{ try { await pool.query('SELECT 1'); res.json({ok:true,database:'connected'}); } catch(e){res.status(503).json({ok:false,database:'unavailable'});} });
 app.post('/api/auth/login', loginLimiter, async (req,res,next)=>{
   try {
