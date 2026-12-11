@@ -30,7 +30,14 @@ app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(express.static(path.join(ROOT, 'public')));
 app.use('/uploads', express.static(uploadDir));
 app.use('/admin', express.static(path.join(ROOT, 'admin')));
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' } });
+const IS_PROD = process.env.NODE_ENV === 'production';
+const COOKIE_NAME = 'lynaqe_session';
+const MIN_PASSWORD_LENGTH = 12;
+const MAX_PASSWORD_BYTES = 72; // limite réelle de bcrypt
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' } });
+const passwordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' } });
+// Les réponses d'authentification et d'administration ne doivent jamais être mises en cache.
+app.use(['/api/auth', '/api/admin'], (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 const storage = multer.diskStorage({ destination: uploadDir, filename: (req, file, cb) => {
   const ext = path.extname(file.originalname).toLowerCase();
   const safe = path.basename(file.originalname, ext).normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'fichier';
@@ -38,93 +45,72 @@ const storage = multer.diskStorage({ destination: uploadDir, filename: (req, fil
 }});
 const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (req, file, cb) => {
   const ok = /\.(pdf|png|jpe?g|webp)$/i.test(file.originalname) && (/^application\/pdf$/.test(file.mimetype) || /^image\/(png|jpeg|webp)$/.test(file.mimetype));
-  cb(ok ? null : new Error('Formats autorisés : PDF, JPG, PNG et WEBP.'), ok);
+  cb(ok ? null : Object.assign(new Error('Formats autorisés : PDF, JPG, PNG et WEBP.'), { status: 400 }), ok);
 }});
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const clean = v => String(v ?? '').trim();
 const publicArticle = a => ({ id:a.id, title:a.title, excerpt:a.excerpt, content:a.content, category:a.category || 'Actualités', imageUrl:a.image_url, featured:!!a.is_featured, readMinutes:a.read_minutes, publishedAt:a.published_at });
+// ---------- Authentification par mot de passe administrateur unique ----------
+let envPasswordHash = null; // empreinte bcrypt de ADMIN_PASSWORD, calculée au démarrage (jamais exposée)
+const sessionDays = () => Math.min(30, Math.max(1, Number(process.env.SESSION_DAYS) || 7));
+function parseCookies(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of String(header).split(';')) {
+    const i = part.indexOf('=');
+    if (i < 1) continue;
+    const key = part.slice(0, i).trim();
+    let val = part.slice(i + 1).trim();
+    try { val = decodeURIComponent(val); } catch (_) {}
+    if (!(key in out)) out[key] = val;
+  }
+  return out;
+}
+const cookieAttrs = maxAge => `HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${IS_PROD ? '; Secure' : ''}`;
+const setSessionCookie = (res, token, days) => res.setHeader('Set-Cookie', `${COOKIE_NAME}=${token}; ${cookieAttrs(days * 86400)}`);
+const clearSessionCookie = res => res.setHeader('Set-Cookie', `${COOKIE_NAME}=; ${cookieAttrs(0)}; Expires=Thu, 01 Jan 1970 00:00:00 GMT`);
+const sessionToken = req => { const t = parseCookies(req.headers.cookie)[COOKIE_NAME]; return /^[a-f0-9]{64}$/.test(t || '') ? t : null; };
+async function createSession(res) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const days = sessionDays();
+  await pool.query('DELETE FROM admin_panel_sessions WHERE expires_at <= NOW()');
+  await pool.query('INSERT INTO admin_panel_sessions(token_hash,expires_at) VALUES(?,DATE_ADD(NOW(),INTERVAL ? DAY))', [sha(token), days]);
+  setSessionCookie(res, token, days);
+}
+async function verifyAdminPassword(password) {
+  if (!password || password.length > 1024) return false;
+  const [rows] = await pool.query('SELECT password_hash FROM admin_credentials WHERE id=1');
+  const hash = rows.length ? rows[0].password_hash : envPasswordHash;
+  return hash ? bcrypt.compare(password, hash) : false;
+}
 async function auth(req, res, next) {
   try {
-    const token =
-      req.cookies?.lynaqe_session ||
-      req.get('authorization')?.replace(/^Bearer\s+/i, '');
-
-    if (!token) {
-      console.log('[AUTH] Aucun cookie de session reçu.');
-      return res.status(401).json({
-        error: 'Cookie de session absent. Reconnectez-vous.'
-      });
-    }
-
-    const [rows] = await pool.query(
-      `SELECT a.id, a.name, a.email
-       FROM admin_sessions s
-       JOIN admins a ON a.id = s.admin_id
-       WHERE s.token_hash = ?
-       AND s.expires_at > NOW()`,
-      [sha(token)]
-    );
-
-    if (!rows.length) {
-      console.log('[AUTH] Cookie reçu, mais session introuvable ou expirée.');
-      return res.status(401).json({
-        error: 'Session introuvable ou expirée. Reconnectez-vous.'
-      });
-    }
-
-    req.admin = rows[0];
-
-    console.log('[AUTH] Session reconnue pour :', req.admin.email);
-
+    const token = sessionToken(req);
+    if (!token) return res.status(401).json({ error: 'Session absente ou expirée. Veuillez vous reconnecter.', code: 'UNAUTHENTICATED' });
+    const [rows] = await pool.query('SELECT id FROM admin_panel_sessions WHERE token_hash = ? AND expires_at > NOW()', [sha(token)]);
+    if (!rows.length) return res.status(401).json({ error: 'Session absente ou expirée. Veuillez vous reconnecter.', code: 'UNAUTHENTICATED' });
+    req.sessionId = rows[0].id;
     next();
-  } catch (e) {
-    console.error('[AUTH] Erreur :', e.message);
-    next(e);
-  }
+  } catch (e) { next(e); }
 }
 app.get('/api/health', async (req,res)=>{ try { await pool.query('SELECT 1'); res.json({ok:true,database:'connected'}); } catch(e){res.status(503).json({ok:false,database:'unavailable'});} });
-app.post('/api/auth/login', loginLimiter, async (req,res,next)=>{
+app.post('/api/auth/login', loginLimiter, async (req, res, next) => {
   try {
-    const email=clean(req.body.email).toLowerCase(), password=String(req.body.password||'');
-    if(!email||!password) return res.status(400).json({error:'Adresse e-mail et mot de passe requis.'});
-    const [rows]=await pool.query('SELECT * FROM admins WHERE email=?',[email]);
-    if(!rows.length || !(await bcrypt.compare(password,rows[0].password_hash))) return res.status(401).json({error:'Identifiants incorrects.'});
-    const token=crypto.randomBytes(32).toString('hex');
-    const days=Math.min(30,Math.max(1,Number(process.env.SESSION_DAYS||7)));
-    await pool.query('INSERT INTO admin_sessions(token_hash,admin_id,expires_at) VALUES(?,?,DATE_ADD(NOW(),INTERVAL ? DAY))',[sha(token),rows[0].id,days]);
-    res.setHeader('Set-Cookie',`lynaqe_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${days*86400}${process.env.NODE_ENV==='production'?'; Secure':''}`);
-    res.json({
-  token,
-  admin: {
-    name: rows[0].name,
-    email: rows[0].email
-  }
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password) return res.status(400).json({ error: 'Veuillez saisir le mot de passe administrateur.' });
+    if (!(await verifyAdminPassword(password))) return res.status(401).json({ error: 'Mot de passe incorrect.' });
+    await createSession(res);
+    res.json({ ok: true, authenticated: true });
+  } catch (e) { next(e); }
 });
-  } catch(e){next(e);}
-});
-app.get('/api/auth/me',auth,(req,res)=>res.json({admin:req.admin}));
-app.post('/api/auth/logout', auth, async (req, res, next) => {
+app.get('/api/auth/me', auth, (req, res) => res.json({ authenticated: true }));
+app.post('/api/auth/logout', async (req, res, next) => {
   try {
-    const token =
-      req.cookies?.lynaqe_session ||
-      req.get('authorization')?.replace(/^Bearer\s+/i, '');
-
-    if (token) {
-      await pool.query(
-        'DELETE FROM admin_sessions WHERE token_hash=?',
-        [sha(token)]
-      );
-    }
-
-    res.setHeader(
-      'Set-Cookie',
-      'lynaqe_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
-    );
-
+    const token = sessionToken(req);
+    if (token) await pool.query('DELETE FROM admin_panel_sessions WHERE token_hash=?', [sha(token)]);
+    clearSessionCookie(res);
     res.json({ ok: true });
-  } catch (e) {
-    next(e);
-  }
+  } catch (e) { next(e); }
 });
 app.get('/api/public/home',async(req,res,next)=>{try{
   const [[articles],[categories],[editions],[settings]] = await Promise.all([
@@ -159,15 +145,74 @@ app.delete('/api/admin/editions/:id',auth,async(req,res,next)=>{try{await pool.q
 app.get('/api/admin/settings',auth,async(req,res,next)=>{try{const [r]=await pool.query('SELECT setting_key,setting_value FROM site_settings');res.json(Object.fromEntries(r.map(x=>[x.setting_key,x.setting_value])));}catch(e){next(e);}});
 app.put('/api/admin/settings',auth,async(req,res,next)=>{try{const allowed=['hero_title','hero_description','hero_kicker','featured_heading','latest_heading','rubrics_heading','voice_title','voice_description','announcement'];for(const k of allowed)if(req.body[k]!==undefined)await pool.query('INSERT INTO site_settings(setting_key,setting_value) VALUES(?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)',[k,clean(req.body[k])]);res.json({ok:true});}catch(e){next(e);}});
 app.post('/api/admin/upload',auth,upload.single('file'),(req,res)=>{if(!req.file)return res.status(400).json({error:'Aucun fichier reçu.'});res.json({url:`/uploads/${req.file.filename}`,name:req.file.originalname,mime:req.file.mimetype,size:req.file.size});});
-app.post('/api/admin/password',auth,async(req,res,next)=>{try{const old=String(req.body.oldPassword||''),password=String(req.body.newPassword||'');if(password.length<12)return res.status(400).json({error:'Le nouveau mot de passe doit contenir au moins 12 caractères.'});const [r]=await pool.query('SELECT password_hash FROM admins WHERE id=?',[req.admin.id]);if(!await bcrypt.compare(old,r[0].password_hash))return res.status(400).json({error:'Ancien mot de passe incorrect.'});await pool.query('UPDATE admins SET password_hash=? WHERE id=?',[await bcrypt.hash(password,12),req.admin.id]);res.json({ok:true});}catch(e){next(e);}});
+app.post('/api/admin/password', auth, passwordLimiter, async (req, res, next) => {
+  try {
+    const str = v => (typeof v === 'string' ? v : '');
+    const oldPassword = str(req.body?.oldPassword), newPassword = str(req.body?.newPassword), confirmPassword = str(req.body?.confirmPassword);
+    if (!oldPassword || !newPassword || !confirmPassword) return res.status(400).json({ error: 'Tous les champs sont obligatoires.' });
+    if (newPassword !== confirmPassword) return res.status(400).json({ error: 'La confirmation ne correspond pas au nouveau mot de passe.' });
+    if (newPassword.length < MIN_PASSWORD_LENGTH) return res.status(400).json({ error: `Le nouveau mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.` });
+    if (Buffer.byteLength(newPassword, 'utf8') > MAX_PASSWORD_BYTES) return res.status(400).json({ error: `Le nouveau mot de passe ne doit pas dépasser ${MAX_PASSWORD_BYTES} octets.` });
+    if (newPassword === oldPassword) return res.status(400).json({ error: 'Le nouveau mot de passe doit être différent de l’actuel.' });
+    if (!(await verifyAdminPassword(oldPassword))) return res.status(400).json({ error: 'Mot de passe actuel incorrect.' });
+    const hash = await bcrypt.hash(newPassword, 12);
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query('INSERT INTO admin_credentials(id,password_hash,env_ref_hash) VALUES(1,?,?) ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash), env_ref_hash=COALESCE(VALUES(env_ref_hash), env_ref_hash)', [hash, envPasswordHash]);
+      await conn.query('DELETE FROM admin_panel_sessions');
+      await conn.commit();
+    } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
+    clearSessionCookie(res);
+    res.json({ ok: true, reauthRequired: true });
+  } catch (e) { next(e); }
+});
 app.get('/redaction',(req,res)=>res.sendFile(path.join(ROOT,'admin','index.html')));
 app.get('/api/*', (req,res)=>res.status(404).json({error:'Route API introuvable.'}));
-app.use((err,req,res,next)=>{console.error('[LYNAQE JOURNAL]',err.message);if(err instanceof multer.MulterError)return res.status(400).json({error:err.message});res.status(500).json({error:process.env.NODE_ENV==='production'?'Une erreur serveur est survenue.':err.message});});
-async function bootstrap(){
+app.use((err,req,res,next)=>{console.error('[LYNAQE JOURNAL]',err.message);if(err.type==='entity.parse.failed')return res.status(400).json({error:'Requête invalide.'});if(err.status===400)return res.status(400).json({error:err.message});if(err instanceof multer.MulterError)return res.status(400).json({error:err.message});res.status(500).json({error:process.env.NODE_ENV==='production'?'Une erreur serveur est survenue.':err.message});});
+async function ensureAuthTables() {
+  // Tables ajoutées sans toucher aux données existantes (les anciennes tables admins / admin_sessions restent intactes).
+  await pool.query(`CREATE TABLE IF NOT EXISTS admin_credentials (
+    id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    password_hash VARCHAR(255) NOT NULL,
+    env_ref_hash VARCHAR(255) NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS admin_panel_sessions (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    expires_at DATETIME NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_panel_sessions_expires (expires_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+async function initPasswordSource() {
+  const envPassword = String(process.env.ADMIN_PASSWORD || '');
+  envPasswordHash = null;
+  const [rows] = await pool.query('SELECT password_hash, env_ref_hash FROM admin_credentials WHERE id=1');
+  if (envPassword) {
+    if (envPassword.length < MIN_PASSWORD_LENGTH && !rows.length) throw new Error(`ADMIN_PASSWORD doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.`);
+    if (envPassword.length >= MIN_PASSWORD_LENGTH) envPasswordHash = await bcrypt.hash(envPassword, 12);
+    // Si ADMIN_PASSWORD a été modifié sur Render depuis le dernier changement fait dans l'interface, la variable d'environnement reprend la main.
+    if (envPasswordHash && rows.length && rows[0].env_ref_hash && !(await bcrypt.compare(envPassword, rows[0].env_ref_hash))) {
+      await pool.query('DELETE FROM admin_credentials WHERE id=1');
+      await pool.query('DELETE FROM admin_panel_sessions');
+      rows.length = 0;
+      console.log('ADMIN_PASSWORD a changé : le nouveau mot de passe de la variable d’environnement est appliqué.');
+    }
+  }
+  if (!rows.length && !envPasswordHash) throw new Error('Variable d’environnement ADMIN_PASSWORD manquante ou trop courte (12 caractères minimum).');
+}
+async function bootstrap(port = PORT) {
   if(!process.env.DB_HOST||!process.env.DB_USER||!process.env.DB_NAME)throw new Error('Configuration MySQL manquante : vérifiez le fichier .env.');
   await pool.query('SELECT 1');
-  const email=clean(process.env.ADMIN_EMAIL).toLowerCase(), password=String(process.env.ADMIN_PASSWORD||'');
-  if(email&&password){const [r]=await pool.query('SELECT id FROM admins WHERE email=?',[email]);if(!r.length){await pool.query('INSERT INTO admins(name,email,password_hash) VALUES(?,?,?)',[clean(process.env.ADMIN_NAME)||'Rédaction LYNAQE',email,await bcrypt.hash(password,12)]);console.log('Compte administrateur initial créé.');}}
-  app.listen(PORT,'0.0.0.0',()=>console.log(`LYNAQE JOURNAL lancé sur le port ${PORT}`));
+  await ensureAuthTables();
+  await initPasswordSource();
+  setInterval(() => pool.query('DELETE FROM admin_panel_sessions WHERE expires_at <= NOW()').catch(() => {}), 60 * 60 * 1000).unref();
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, '0.0.0.0', () => { console.log(`LYNAQE JOURNAL lancé sur le port ${server.address().port}`); resolve(server); });
+    server.on('error', reject);
+  });
 }
-bootstrap().catch(e=>{console.error('Démarrage impossible :',e.message);process.exit(1);});
+if (require.main === module) bootstrap().catch(e => { console.error('Démarrage impossible :', e.message); process.exit(1); });
+module.exports = { app, bootstrap, pool };
