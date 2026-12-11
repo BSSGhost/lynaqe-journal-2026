@@ -93,11 +93,39 @@ app.post('/api/auth/login', loginLimiter, async (req,res,next)=>{
     const days=Math.min(30,Math.max(1,Number(process.env.SESSION_DAYS||7)));
     await pool.query('INSERT INTO admin_sessions(token_hash,admin_id,expires_at) VALUES(?,?,DATE_ADD(NOW(),INTERVAL ? DAY))',[sha(token),rows[0].id,days]);
     res.setHeader('Set-Cookie',`lynaqe_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${days*86400}${process.env.NODE_ENV==='production'?'; Secure':''}`);
-    res.json({admin:{name:rows[0].name,email:rows[0].email}});
+    res.json({
+  token,
+  admin: {
+    name: rows[0].name,
+    email: rows[0].email
+  }
+});
   } catch(e){next(e);}
 });
 app.get('/api/auth/me',auth,(req,res)=>res.json({admin:req.admin}));
-app.post('/api/auth/logout',auth,async(req,res,next)=>{try{await pool.query('DELETE FROM admin_sessions WHERE token_hash=?',[sha(req.cookies.lynaqe_session)]);res.setHeader('Set-Cookie','lynaqe_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');res.json({ok:true});}catch(e){next(e);}});
+app.post('/api/auth/logout', auth, async (req, res, next) => {
+  try {
+    const token =
+      req.cookies?.lynaqe_session ||
+      req.get('authorization')?.replace(/^Bearer\s+/i, '');
+
+    if (token) {
+      await pool.query(
+        'DELETE FROM admin_sessions WHERE token_hash=?',
+        [sha(token)]
+      );
+    }
+
+    res.setHeader(
+      'Set-Cookie',
+      'lynaqe_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'
+    );
+
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
 app.get('/api/public/home',async(req,res,next)=>{try{
   const [[articles],[categories],[editions],[settings]] = await Promise.all([
     pool.query("SELECT a.*,c.name AS category FROM articles a LEFT JOIN categories c ON c.id=a.category_id WHERE a.status='published' ORDER BY a.is_featured DESC,COALESCE(a.published_at,a.created_at) DESC LIMIT 30"),
