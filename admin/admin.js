@@ -25,7 +25,7 @@ function notice(s){const n=$('#notice');n.textContent=s;n.hidden=false;setTimeou
 function showPage(page){
   $$('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));
   $$('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
-  $('#pageTitle').textContent=({dashboard:'Vue d'ensemble',articles:'Articles & actualités',editions:'Éditions PDF',categories:'Rubriques',settings:'Textes de la page'})[page];
+  $('#pageTitle').textContent=({dashboard:'Vue d\\'ensemble',articles:'Articles & actualités',editions:'Éditions PDF',categories:'Rubriques',settings:'Textes de la page'})[page];
   if(page==='articles')loadArticles();
   if(page==='editions')loadEditions();
   if(page==='categories')loadCategories();
