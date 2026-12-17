@@ -1,191 +1,644 @@
-const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-let articles=[],editions=[],categories=[],settings={},editorType='article';
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// Aucun jeton n'est conservé dans le navigateur : la session repose uniquement sur le cookie HttpOnly posé par le serveur.
-const LEGACY_TOKEN_KEYS=['lynaqe_admin_token'];
-function purgeBrowserTokens(){try{LEGACY_TOKEN_KEYS.forEach(k=>{sessionStorage.removeItem(k);localStorage.removeItem(k)})}catch(_){}}
-class ApiError extends Error{constructor(message,status){super(message);this.status=status}}
-// Option handleAuth:false => un 401 n'entraîne pas de retour automatique au formulaire de connexion.
-async function api(url,opts={}){
-  const {handleAuth=true,...fetchOpts}=opts;
-  const isForm=fetchOpts.body instanceof FormData;
-  const headers={...(fetchOpts.body&&!isForm?{'Content-Type':'application/json'}:{}),...(fetchOpts.headers||{})};
-  let r;
-  try{r=await fetch(url,{...fetchOpts,credentials:'same-origin',headers})}
-  catch(_){throw new ApiError('Impossible de joindre le serveur. Vérifiez votre connexion.',0)}
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok){
-    if(r.status===401&&handleAuth)sessionExpired();
-    throw new ApiError(d.error||'Une erreur est survenue.',r.status);
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+let articles = [];
+let editions = [];
+let categories = [];
+let settings = {};
+let editorType = "article";
+
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[c],
+  );
+
+const LEGACY_TOKEN_KEYS = ["lynaqe_admin_token"];
+
+function purgeBrowserTokens() {
+  try {
+    LEGACY_TOKEN_KEYS.forEach((k) => {
+      sessionStorage.removeItem(k);
+      localStorage.removeItem(k);
+    });
+  } catch (_) {}
+}
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
   }
-  return d;
 }
-function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),5000)}
-function notice(s){const n=$('#notice');n.textContent=s;n.hidden=false;setTimeout(()=>n.hidden=true,5000)}
-function showPage(page){
-  $$('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));
-  $$('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
-  $('#pageTitle').textContent=({dashboard:"Vue d'ensemble",articles:'Articles & actualités',editions:'Éditions PDF',categories:'Rubriques',settings:'Textes de la page'})[page];
-  if(page==='articles')loadArticles();
-  if(page==='editions')loadEditions();
-  if(page==='categories')loadCategories();
-  if(page==='settings')loadSettings()
+
+async function api(url, opts = {}) {
+  const { handleAuth = true, ...fetchOpts } = opts;
+  const isForm = fetchOpts.body instanceof FormData;
+
+  const headers = {
+    ...(fetchOpts.body && !isForm
+      ? { "Content-Type": "application/json" }
+      : {}),
+    ...(fetchOpts.headers || {}),
+  };
+
+  let response;
+
+  try {
+    response = await fetch(url, {
+      ...fetchOpts,
+      credentials: "same-origin",
+      headers,
+    });
+  } catch (_) {
+    throw new ApiError(
+      "Impossible de joindre le serveur. Vérifiez votre connexion.",
+      0,
+    );
+  }
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    if (response.status === 401 && handleAuth) {
+      sessionExpired();
+    }
+
+    throw new ApiError(
+      data.error || "Une erreur est survenue.",
+      response.status,
+    );
+  }
+
+  return data;
 }
-function resetSensitiveUI(){
-  $$('input[type="password"],#adminPassword').forEach(i=>{i.value='';i.type='password'});
-  const t=$('#togglePassword');if(t){t.textContent='Afficher';t.setAttribute('aria-pressed','false');t.setAttribute('aria-label','Afficher le mot de passe')}
-  $('#passwordForm')?.reset();$('#passwordError').textContent='';
-  const dlg=$('#editorDialog');if(dlg?.open)dlg.close();
-  articles=[];editions=[];categories=[];settings={}
+
+// ---- Notifications ----
+
+function toast(message) {
+  const element = $("#toast");
+  if (!element) return;
+
+  element.textContent = message;
+  element.classList.add("show");
+
+  setTimeout(() => element.classList.remove("show"), 5000);
 }
-function showLogin(message=''){
+
+function notice(message) {
+  const element = $("#notice");
+  if (!element) return;
+
+  element.textContent = message;
+  element.hidden = false;
+
+  setTimeout(() => (element.hidden = true), 5000);
+}
+
+// ---- Navigation ----
+
+function showPage(page) {
+  $$(".page").forEach((p) => {
+    p.classList.toggle("active", p.id === `page-${page}`);
+  });
+
+  $$(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.page === page);
+  });
+
+  const titles = {
+    dashboard: "Vue d'ensemble",
+    articles: "Articles & actualités",
+    editions: "Éditions PDF",
+    categories: "Rubriques",
+    settings: "Textes de la page",
+  };
+
+  $("#pageTitle").textContent = titles[page] || "";
+
+  if (page === "articles") loadArticlesData();
+  if (page === "editions") loadEditionsData();
+  if (page === "categories") loadCategoriesData();
+  if (page === "settings") loadSettings();
+}
+
+// ---- Gestion de la session ----
+
+function resetSensitiveUI() {
+  $$('input[type="password"], #adminPassword').forEach((input) => {
+    input.value = "";
+    input.type = "password";
+  });
+
+  const toggle = $("#togglePassword");
+
+  if (toggle) {
+    toggle.textContent = "Afficher";
+    toggle.setAttribute("aria-pressed", "false");
+    toggle.setAttribute("aria-label", "Afficher le mot de passe");
+  }
+
+  $("#passwordForm")?.reset();
+
+  const passwordError = $("#passwordError");
+  if (passwordError) passwordError.textContent = "";
+
+  const dialog = $("#editorDialog");
+  if (dialog?.open) dialog.close();
+
+  articles = [];
+  editions = [];
+  categories = [];
+  settings = {};
+}
+
+function showLogin(message = "") {
   resetSensitiveUI();
-  $('#bootView').hidden=true;$('#appView').hidden=true;$('#loginView').hidden=false;
-  $('#loginError').textContent='';$('#loginInfo').textContent=message;
-  setTimeout(()=>$('#adminPassword').focus(),0)
+
+  $("#bootView").hidden = true;
+  $("#appView").hidden = true;
+  $("#loginView").hidden = false;
+
+  $("#loginError").textContent = "";
+  $("#loginInfo").textContent = message;
+
+  setTimeout(() => $("#adminPassword")?.focus(), 0);
 }
-function showApp(){
-  $('#bootView').hidden=true;$('#loginView').hidden=true;$('#appView').hidden=false;
-  $('#loginError').textContent='';$('#loginInfo').textContent='';
-  showPage('dashboard')
+
+function showApp() {
+  $("#bootView").hidden = true;
+  $("#loginView").hidden = true;
+  $("#appView").hidden = false;
+
+  $("#loginError").textContent = "";
+  $("#loginInfo").textContent = "";
+
+  showPage("dashboard");
 }
-function sessionExpired(){
-  if(!$('#appView').hidden)showLogin('Votre session a expiré. Veuillez vous reconnecter.')
+
+function sessionExpired() {
+  const app = $("#appView");
+
+  if (app && !app.hidden) {
+    showLogin("Votre session a expiré. Veuillez vous reconnecter.");
+  }
 }
-// ---- 1. Vérification de l'authentification (n'affiche rien, ne charge rien) ----
-async function checkSession(){
-  try{await api('/api/auth/me',{handleAuth:false});return 'authenticated'}
-  catch(e){return e.status===401?'anonymous':'error'}
+
+async function checkSession() {
+  try {
+    await api("/api/auth/me", { handleAuth: false });
+    return "authenticated";
+  } catch (error) {
+    return error.status === 401 ? "anonymous" : "error";
+  }
 }
-// ---- 2. Affichage (aucun appel réseau) ----
-async function loadDashboard(){
-  try{
-    const d=await api('/api/admin/dashboard',{handleAuth:false});
-    $('#statArticles').textContent=d.articles?.total||0;
-    $('#statPublished').textContent=d.articles?.published||0;
-    $('#statEditions').textContent=d.editions?.total||0;
-    $('#statCategories').textContent=d.categories??0
-  }catch(e){notice('Les statistiques n’ont pas pu être chargées : '+e.message)}
+
+// ---- Tableau de bord ----
+
+async function loadDashboard() {
+  try {
+    const data = await api("/api/admin/dashboard", {
+      handleAuth: false,
+    });
+
+    $("#statArticles").textContent = data.articles?.total || 0;
+    $("#statPublished").textContent = data.articles?.published || 0;
+    $("#statEditions").textContent = data.editions?.total || 0;
+    $("#statCategories").textContent = data.categories ?? 0;
+  } catch (error) {
+    notice("Les statistiques n’ont pas pu être chargées : " + error.message);
+  }
 }
-// ---- 3. Chargement des données ----
-async function loadArticlesData(){try{articles=await api('/api/admin/articles');renderArticles()}catch(e){notice(e.message)}}
-async function renderArticles(){$('#articlesList').innerHTML=articles.length?articles.map(a=>`<article class="data-row"><div><h3>${esc(a.title)} <span class="status ${a.status}">${a.status==='published'?'Publié':'Brouillon'</span></h3><p>${esc(a.category)} · ${a.readMinutes||3} min · ${a.featured?'🌟 À la une':''} · ${esc(a.excerpt||'')}</p></div><div class="row-actions"><button class="edit" data-edit="${a.id}">Modifier</button><button class="delete" data-delete="${a.id}">Supprimer</button></div></article>`).join(''):'<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x=3 y=3 width=18 height=18></rect><circle cx=8 cy=8 r=2></circle><circle cx=16 cy=16 r=2></circle></svg>Aucun article pour le moment. Créez votre première actualité.</div>');}
-$('#articlesList').onclick=async e=>{
-  const edit=e.target.closest('.edit'),del=e.target.closest('.delete');
-  if(edit){const article=articles.find(a=>a.id==edit.dataset.edit);await loadCategories();openEditor('article',article)}
-  if(del&&confirm('Supprimer définitivement cet article ?')){await api(`/api/admin/articles/${del.dataset.delete}`,{method:'DELETE'});loadArticlesData();loadDashboard();toast('Article supprimé.')}
-  e.stopPropagation()
+
+// ---- Articles ----
+
+async function loadArticlesData() {
+  try {
+    articles = await api("/api/admin/articles");
+
+    if (!Array.isArray(articles)) {
+      articles = [];
+    }
+
+    renderArticles();
+  } catch (error) {
+    notice(error.message);
+  }
 }
-async function loadEditionsData(){try{editions=await api('/api/admin/editions');renderEditions()}catch(e){notice(e.message)}}
-async function renderEditions(){$('#editionsList').innerHTML=editions.length?editions.map(a=>`<article class="data-row"><div><h3>${esc(a.title)} <span class="status ${a.status}">${a.status==='published'?'Publié':'Brouillon'</span></h3><p>${esc(a.edition_date)} · ${esc(a.description||'')} · <a href="${esc(a.pdf_url)}" target="_blank">Voir le PDF</a></p></div><div class="row-actions"><button class="edit" data-edit="${a.id}">Modifier</button><button class="delete" data-delete="${a.id}">Supprimer</button></div></article>`).join(''):'<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x=3 y=3 width=18 height=18></rect><circle cx=8 cy=8 r=2></circle><circle cx=16 cy=16 r=2></circle></svg>Aucune édition PDF. Ajoutez votre premier numéro.</div>');}
-$('#editionsList').onclick=async e=>{
-  const edit=e.target.closest('.edit'),del=e.target.closest('.delete');
-  if(edit){await loadEditionsData();openEditor('edition',editions.find(a=>a.id==edit.dataset.edit))}
-  if(del&&confirm('Supprimer cette édition ?')){await api(`/api/admin/editions/${del.dataset.delete}`,{method:'DELETE'});loadEditionsData();loadDashboard();toast('Édition supprimée.')}
-  e.stopPropagation()
+
+function renderArticles() {
+  const list = $("#articlesList");
+  if (!list) return;
+
+  if (!articles.length) {
+    list.innerHTML =
+      '<div class="empty">Aucun article pour le moment. Créez votre première actualité.</div>';
+    return;
+  }
+
+  list.innerHTML = articles
+    .map(
+      (article) => `
+    <li>
+      <h3>${esc(article.title)}</h3>
+      <p>${esc(article.category)} · ${esc(article.readMinutes || "")} min · ${esc(article.excerpt)}</p>
+      <span>${article.status === "published" ? "Publié" : "Brouillon"}</span>
+    </li>
+  `,
+    )
+    .join("");
 }
-async function loadCategoriesData(){try{categories=await api('/api/admin/categories');renderCategories()}catch(e){notice(e.message)}}
-async function renderCategories(){$('#categoriesList').innerHTML=categories.map(a=>`<article class="data-row"><div><h3>${esc(a.name)}</h3><p>${esc(a.description||'Sans description')} · ordre ${a.sort_order}</p></div><div class="row-actions"><button class="edit" data-edit="${a.id}">Modifier</button><button class="delete" data-delete="${a.id}">Supprimer</button></div></article>`).join('');}
-$('#categoriesList').onclick=async e=>{
-  const edit=e.target.closest('.edit'),del=e.target.closest('.delete');
-  if(edit){await loadCategoriesData();openEditor('category',categories.find(a=>a.id==edit.dataset.edit))}
-  if(del&&confirm('Supprimer cette rubrique ? Les articles associés ne seront pas supprimés.')){await api(`/api/admin/categories/${del.dataset.delete}`,{method:'DELETE'});loadCategoriesData();toast('Rubrique supprimée.')}
-  e.stopPropagation()
+
+// ---- Éditions PDF ----
+
+async function loadEditionsData() {
+  try {
+    editions = await api("/api/admin/editions");
+
+    if (!Array.isArray(editions)) {
+      editions = [];
+    }
+
+    renderEditions();
+  } catch (error) {
+    notice(error.message);
+  }
 }
-// ---- 4. Sélecteur de catégorie pour l'éditeur ----
-function loadCategorySelectForEditor(){const s=$('#articleCategory');if(!s.length)return;$$('option',s).forEach(o=>o.remove());const cats=categories.length?categories:await api('/api/admin/categories');cats.forEach(c=>{const opt=document.createElement('option');opt.value=c.id||'';opt.textContent=esc(c.name);s.appendChild(opt)})}
-// ---- 5. Fenêtre d'édition ----
-function openEditor(type,item={}){
-  editorType=type;
-  const dlg=$('#editorDialog');
-  $('#articleFields').hidden=type!=='article';
-  $('#editionFields').hidden=type!=='edition';
-  $('#categoryFields').hidden=type!=='category';
-  $('#dialogTitle').textContent=type==='article'?(item.id?'Modifier un article':'Nouvel article'):type==='edition'?(item.id?'Modifier une édition':'Ajouter une édition PDF'):(item.id?'Modifier une rubrique':'Nouvelle rubrique');
-  $('#dialogKicker').textContent=type==='article'?'Rédaction':type==='edition'?'Bibliothèque PDF':'Organisation';
-  const fields=$(`#${type}Fields`),form=$('#editorForm');
+
+function renderEditions() {
+  const list = $("#editionsList");
+  if (!list) return;
+
+  if (!editions.length) {
+    list.innerHTML = '<div class="empty">Aucune édition pour le moment.</div>';
+    return;
+  }
+
+  list.innerHTML = editions
+    .map(
+      (edition) => `
+    <li>
+      <h3>${esc(edition.title)}</h3>
+      <p>${esc(edition.description || "")}</p>
+    </li>
+  `,
+    )
+    .join("");
+}
+
+// ---- Rubriques ----
+
+async function loadCategoriesData() {
+  try {
+    categories = await api("/api/admin/categories");
+
+    if (!Array.isArray(categories)) {
+      categories = [];
+    }
+
+    renderCategories();
+  } catch (error) {
+    notice(error.message);
+  }
+}
+
+function renderCategories() {
+  const list = $("#categoriesList");
+  if (!list) return;
+
+  if (!categories.length) {
+    list.innerHTML = '<div class="empty">Aucune rubrique pour le moment.</div>';
+    return;
+  }
+
+  list.innerHTML = categories
+    .map(
+      (category) => `
+    <li>
+      <h3>${esc(category.name)}</h3>
+      <p>${esc(category.description || "")}</p>
+    </li>
+  `,
+    )
+    .join("");
+}
+
+// ---- Sélecteur des catégories ----
+
+function loadCategorySelectForEditor() {
+  const select = $("#articleCategory");
+  if (!select) return;
+
+  select.replaceChildren();
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Sélectionner une rubrique";
+  select.appendChild(placeholder);
+
+  categories.forEach((category) => {
+    const option = document.createElement("option");
+    option.value = category.id || "";
+    option.textContent = category.name || "";
+    select.appendChild(option);
+  });
+}
+
+// ---- Fenêtre d'édition ----
+
+function openEditor(type, item = {}) {
+  editorType = type;
+
+  const dialog = $("#editorDialog");
+  const form = $("#editorForm");
+
+  if (!dialog || !form) return;
+
+  if (type === "article") {
+    loadCategorySelectForEditor();
+  }
+
+  $("#articleFields").hidden = type !== "article";
+  $("#editionFields").hidden = type !== "edition";
+  $("#categoryFields").hidden = type !== "category";
+
+  $("#dialogTitle").textContent =
+    type === "article"
+      ? item.id
+        ? "Modifier un article"
+        : "Nouvel article"
+      : type === "edition"
+        ? item.id
+          ? "Modifier une édition"
+          : "Ajouter une édition PDF"
+        : item.id
+          ? "Modifier une rubrique"
+          : "Nouvelle rubrique";
+
+  $("#dialogKicker").textContent =
+    type === "article"
+      ? "Rédaction"
+      : type === "edition"
+        ? "Bibliothèque PDF"
+        : "Organisation";
+
   form.reset();
-  // Réinitialiser et remplir les champs
-  fields.querySelectorAll('[name]').forEach(el=>{
-    if(item[el.name]!==undefined){
-      if(el.type==='checkbox')el.checked=!!item[el.name];
-      else el.value=item[el.name]??''
+
+  const fields = $(`#${type}Fields`);
+
+  fields.querySelectorAll("[name]").forEach((element) => {
+    if (item[element.name] !== undefined) {
+      if (element.type === "checkbox") {
+        element.checked = !!item[element.name];
+      } else {
+        element.value = item[element.name] ?? "";
+      }
     }
   });
-  // Charger les catégories si nécessaire
-  if(type==='article')loadCategorySelectForEditor();
-  dlg.showModal()
+
+  dialog.showModal();
 }
-// ---- 6. Nouvel article/édition/ rubrique ----
-$('#newArticle').onclick=async()=>{await loadCategories();openEditor('article')};
-$('#newEdition').onclick=()=>openEditor('edition');
-$('#newCategory').onclick=()=>openEditor('category');
-$('#closeDialog').onclick=$('#cancelDialog').onclick=()=>$('#editorDialog').close();
-// ---- 7. Soumission du formulaire d'édition ----
-$('#editorForm').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const fields=$(`#${editorType}Fields`),data=Object.fromEntries(new FormData(fields).entries());
-  if(fields.querySelector('[name="featured"]'))data.featured=fields.querySelector('[name="featured"]').checked;
-  try{
-    const endpoint={article:'/api/admin/articles',edition:'/api/admin/editions',category:'/api/admin/categories'}[editorType];
-    await api(endpoint,{method:'POST',body:JSON.stringify(data)});
-    $('#editorDialog').close();toast('Modifications enregistrées.');
-    if(editorType==='article'){await loadArticlesData();loadDashboard()}
-    if(editorType==='edition'){await loadEditionsData();loadDashboard()}
-    if(editorType==='category'){await loadCategoriesData();renderCategories()}
-  }catch(err){notice(err.message)}
+
+// ---- Nouveaux contenus ----
+
+$("#newArticle")?.addEventListener("click", async () => {
+  await loadCategoriesData();
+  openEditor("article");
 });
-// ---- 8. Boutons upload ----
-$$('.uploadBtn').forEach(b=>{
-  b.addEventListener('click',async()=>{
-    const file=$(`#${b.dataset.upload}`).files[0];
-    if(!file)return notice('Choisissez tout d\'abord un fichier.');
-    const fd=new FormData();fd.append('file',file);
-    b.disabled=true;
-    try{
-      const d=await api('/api/admin/upload',{method:'POST',body:fd});
-      $(`#${editorType}Fields [name="${b.dataset.target}"]`).value=d.url;
-      toast('Fichier téléversé.')
-    }catch(e){notice(e.message)}
-    finally{b.disabled=false}
-  })
+
+$("#newEdition")?.addEventListener("click", () => {
+  openEditor("edition");
 });
-// ---- 9. Paramètres du site ----
-$('#settingsForm').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const d=Object.fromEntries(new FormData(e.currentTarget));
-  try{
-    await api('/api/admin/settings',{method:'PUT',body:JSON.stringify(d)});
-    toast('Les textes du site ont été mis à jour.');
-    // Mise à jour affichage immédiat
-    loadSettings()
-  }catch(err){notice(err.message)}
+
+$("#newCategory")?.addEventListener("click", () => {
+  openEditor("category");
 });
-// ---- 10. Changement de mot de passe ----
-$('#passwordForm').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const form=e.currentTarget,err=$('#passwordError'),btn=form.querySelector('button');
-  const data=Object.fromEntries(new FormData(form));
-  err.textContent='';
-  if(data.newPassword!==data.confirmPassword){err.textContent='La confirmation ne correspond pas au nouveau mot de passe.';return}
-  if(data.newPassword.length<12){err.textContent='Le nouveau mot de passe doit contenir au moins 12 caractères.';return}
-  btn.disabled=true;
-  try{
-    await api('/api/admin/password',{method:'POST',body:JSON.stringify(data)});
+
+$("#closeDialog")?.addEventListener("click", () => {
+  $("#editorDialog").close();
+});
+
+$("#cancelDialog")?.addEventListener("click", () => {
+  $("#editorDialog").close();
+});
+
+// ---- Enregistrement des contenus ----
+
+$("#editorForm")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const fields = $(`#${editorType}Fields`);
+  const data = {};
+
+  fields.querySelectorAll("[name]").forEach((element) => {
+    data[element.name] =
+      element.type === "checkbox" ? element.checked : element.value;
+  });
+
+  try {
+    const endpoints = {
+      article: "/api/admin/articles",
+      edition: "/api/admin/editions",
+      category: "/api/admin/categories",
+    };
+
+    await api(endpoints[editorType], {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+
+    $("#editorDialog").close();
+    toast("Modifications enregistrées.");
+
+    if (editorType === "article") {
+      await loadArticlesData();
+      await loadDashboard();
+    }
+
+    if (editorType === "edition") {
+      await loadEditionsData();
+      await loadDashboard();
+    }
+
+    if (editorType === "category") {
+      await loadCategoriesData();
+      await loadDashboard();
+    }
+  } catch (error) {
+    notice(error.message);
+  }
+});
+
+// ---- Téléversement des fichiers ----
+
+$$(".uploadBtn").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const fileInput = $("#" + button.dataset.upload);
+    const file = fileInput?.files?.[0];
+
+    if (!file) {
+      notice("Choisissez tout d’abord un fichier.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    button.disabled = true;
+
+    try {
+      const result = await api("/api/admin/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const fields = $(`#${editorType}Fields`);
+      const target = [...fields.querySelectorAll("[name]")].find(
+        (element) => element.name === button.dataset.target,
+      );
+
+      if (target) {
+        target.value = result.url || "";
+      }
+
+      toast("Fichier téléversé.");
+    } catch (error) {
+      notice(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+});
+
+// ---- Paramètres du site ----
+
+async function loadSettings() {
+  try {
+    settings = await api("/api/admin/settings");
+
+    const form = $("#settingsForm");
+    if (!form) return;
+
+    for (const key in settings) {
+      const field = form.elements.namedItem(key);
+
+      if (!field) continue;
+
+      if (field.type === "checkbox") {
+        field.checked = !!settings[key];
+      } else {
+        field.value = settings[key] ?? "";
+      }
+    }
+  } catch (error) {
+    notice("Impossible de charger les paramètres : " + error.message);
+  }
+}
+
+$("#settingsForm")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+
+  try {
+    await api("/api/admin/settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+
+    toast("Les textes du site ont été mis à jour.");
+    await loadSettings();
+  } catch (error) {
+    notice(error.message);
+  }
+});
+
+// ---- Changement de mot de passe ----
+
+$("#passwordForm")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const form = event.currentTarget;
+  const errorElement = $("#passwordError");
+  const button = form.querySelector("button");
+
+  const data = Object.fromEntries(new FormData(form).entries());
+
+  errorElement.textContent = "";
+
+  if (data.newPassword !== data.confirmPassword) {
+    errorElement.textContent =
+      "La confirmation ne correspond pas au nouveau mot de passe.";
+    return;
+  }
+
+  if (data.newPassword.length < 12) {
+    errorElement.textContent =
+      "Le nouveau mot de passe doit contenir au moins 12 caractères.";
+    return;
+  }
+
+  button.disabled = true;
+
+  try {
+    await api("/api/admin/password", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+
     purgeBrowserTokens();
-    showLogin('Mot de passe modifié. Reconnectez-vous avec le nouveau mot de passe.')
-  }catch(error){
-    err.textContent=error.message
-  }finally{btn.disabled=false}
+
+    showLogin(
+      "Mot de passe modifié. Reconnectez-vous avec le nouveau mot de passe.",
+    );
+  } catch (error) {
+    errorElement.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 });
-// ---- 11. Initialisation ----
-async function init(){
+
+// ---- Navigation ----
+
+$$(".nav-btn").forEach((button) => {
+  button.addEventListener("click", () => {
+    showPage(button.dataset.page);
+  });
+});
+
+$$("[data-go]").forEach((button) => {
+  button.addEventListener("click", () => {
+    showPage(button.dataset.go);
+  });
+});
+
+// ---- Initialisation ----
+
+async function init() {
   purgeBrowserTokens();
-  const state=await checkSession();
-  if(state==='authenticated'){showApp();loadDashboard();loadSettings();return}
+
+  const state = await checkSession();
+
+  if (state === "authenticated") {
+    showApp();
+    await loadDashboard();
+    await loadSettings();
+    return;
+  }
+
   showLogin();
-  if(state==='error')$('#loginError').textContent='Le serveur est momentanément indisponible. Réessayez dans un instant.'
+
+  if (state === "error") {
+    $("#loginError").textContent =
+      "Le serveur est momentanément indisponible. Réessayez dans un instant.";
+  }
 }
-$$('.nav-btn').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
-$$('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
+
 init();
