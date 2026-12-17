@@ -130,10 +130,11 @@ app.get('/api/admin/dashboard',auth,async(req,res,next)=>{try{
 app.get('/api/admin/articles',auth,async(req,res,next)=>{try{const [r]=await pool.query('SELECT a.*,c.name category FROM articles a LEFT JOIN categories c ON c.id=a.category_id ORDER BY a.updated_at DESC');res.json(r.map(publicArticle).map((a,i)=>({...a,status:r[i].status,categoryId:r[i].category_id})));}catch(e){next(e);}});
 app.post('/api/admin/articles',auth,async(req,res,next)=>{try{
  const b=req.body; if(!clean(b.title))return res.status(400).json({error:'Le titre est obligatoire.'});
- const vals=[clean(b.title),clean(b.excerpt),clean(b.content),b.categoryId||null,clean(b.imageUrl),b.featured?1:0,b.status==='published'?'published':'draft',Math.max(1,Number(b.readMinutes)||3),b.status==='published'?new Date():null];
- if(b.id) await pool.query('UPDATE articles SET title=?,excerpt=?,content=?,category_id=?,image_url=?,is_featured=?,status=?,read_minutes=?,published_at=IF(? IS NULL,published_at,?) WHERE id=?',[...vals.slice(0,8),vals[8],vals[8],b.id]);
- else await pool.query('INSERT INTO articles(title,excerpt,content,category_id,image_url,is_featured,status,read_minutes,published_at) VALUES(?,?,?,?,?,?,?,?,?)',vals);
- res.json({ok:true});
+ const title=clean(b.title), excerpt=clean(b.excerpt), content=clean(b.content), categoryId=b.categoryId||null, imageUrl=clean(b.imageUrl), featured=b.featured?1:0, status=b.status==='published'?'published':'draft', readMinutes=Math.max(1,Number(b.readMinutes)||3), publishedAt=b.status==='published'?new Date():null;
+ if(b.id){
+  const [result]=await pool.query('UPDATE articles SET title=?,excerpt=?,content=?,category_id=?,image_url=?,is_featured=?,status=?,read_minutes=?,published_at=? WHERE id=?',[title,excerpt,content,categoryId,imageUrl,featured,status,readMinutes,publishedAt,b.id]);
+  res.json({ok:true, updated:result.affectedRow>0});
+ }else{ await pool.query('INSERT INTO articles(title,excerpt,content,category_id,image_url,is_featured,status,read_minutes,published_at) VALUES(?,?,?,?,?,?,?,?,?)',[title,excerpt,content,categoryId,imageUrl,featured,status,readMinutes,publishedAt]); res.json({ok:true});}
 }catch(e){next(e);}});
 app.delete('/api/admin/articles/:id',auth,async(req,res,next)=>{try{await pool.query('DELETE FROM articles WHERE id=?',[req.params.id]);res.json({ok:true});}catch(e){next(e);}});
 app.get('/api/admin/categories',auth,async(req,res,next)=>{try{const [r]=await pool.query('SELECT * FROM categories ORDER BY sort_order,name');res.json(r);}catch(e){next(e);}});
