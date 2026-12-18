@@ -115,16 +115,17 @@ function showPage(page) {
 
   const titles = {
     dashboard: "Vue d'ensemble",
-    articles: "Articles & actualités",
+    articles: "Actualités du LYNAQE",
     editions: "Éditions PDF",
     categories: "Rubriques",
-    settings: "Textes de la page",
+    settings: "Sécurité de la rédaction",
   };
 
   $("#pageTitle").textContent = titles[page] || "";
 
   if (page === "articles") loadArticlesData();
   if (page === "editions") loadEditionsData();
+  if (page === "contributions") loadContributionsData();
   if (page === "categories") loadCategoriesData();
   if (page === "settings") loadSettings();
 }
@@ -212,6 +213,7 @@ async function loadDashboard() {
     $("#statPublished").textContent = data.articles?.published || 0;
     $("#statEditions").textContent = data.editions?.total || 0;
     $("#statCategories").textContent = data.categories ?? 0;
+    $("#statContributions").textContent = data.contributions?.pending ?? 0;
   } catch (error) {
     notice("Les statistiques n’ont pas pu être chargées : " + error.message);
   }
@@ -246,14 +248,17 @@ function renderArticles() {
   list.innerHTML = articles
     .map(
       (article) => `
-    <li>
-      <h3>${esc(article.title)}</h3>
+    <article class="data-row">
+      <div><h3>${esc(article.title)}</h3>
       <p>${esc(article.category)} · ${esc(article.readMinutes || "")} min · ${esc(article.excerpt)}</p>
-      <span>${article.status === "published" ? "Publié" : "Brouillon"}</span>
-    </li>
+      <span class="status ${article.status}">${article.status === "published" ? "Publié" : "Brouillon"}</span>
+      <div class="row-actions"><button class="edit" data-edit-article="${article.id}">Modifier</button><button class="delete" data-delete-article="${article.id}">Supprimer</button></div></div>
+    </article>
   `,
     )
     .join("");
+  list.querySelectorAll('[data-edit-article]').forEach(btn=>btn.addEventListener('click',async()=>{await loadCategoriesData();const item=articles.find(a=>String(a.id)===btn.dataset.editArticle);if(item)openEditor('article',item);}));
+  list.querySelectorAll('[data-delete-article]').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('Supprimer cet article ?'))return;try{await api(`/api/admin/articles/${btn.dataset.deleteArticle}`,{method:'DELETE'});await loadArticlesData();await loadDashboard();toast('Article supprimé.');}catch(e){notice(e.message);}}));
 }
 
 // ---- Éditions PDF ----
@@ -284,13 +289,32 @@ function renderEditions() {
   list.innerHTML = editions
     .map(
       (edition) => `
-    <li>
-      <h3>${esc(edition.title)}</h3>
-      <p>${esc(edition.description || "")}</p>
-    </li>
+    <article class="data-row">
+      <div><h3>${esc(edition.title)}</h3>
+      <p>${esc(edition.edition_date || edition.editionDate || '')} · ${esc(edition.description || "")}</p>
+      <span class="status ${edition.status}">${edition.status === "published" ? "Publiée" : "Brouillon"}</span>
+      <div class="row-actions"><button class="edit" data-edit-edition="${edition.id}">Modifier</button><button class="delete" data-delete-edition="${edition.id}">Supprimer</button></div></div>
+    </article>
   `,
     )
     .join("");
+  list.querySelectorAll('[data-edit-edition]').forEach(btn=>btn.addEventListener('click',()=>{const item=editions.find(a=>String(a.id)===btn.dataset.editEdition);if(item)openEditor('edition',{...item,editionDate:item.edition_date,pdfUrl:item.pdf_url,coverUrl:item.cover_url});}));
+  list.querySelectorAll('[data-delete-edition]').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('Supprimer cette édition ?'))return;try{await api(`/api/admin/editions/${btn.dataset.deleteEdition}`,{method:'DELETE'});await loadEditionsData();await loadDashboard();toast('Édition supprimée.');}catch(e){notice(e.message);}}));
+}
+
+// ---- Contributions des élèves ----
+let contributions = [];
+async function loadContributionsData() {
+  try { contributions = await api('/api/admin/contributions'); renderContributions(); }
+  catch (error) { notice(error.message); }
+}
+function renderContributions() {
+  const list = $('#contributionsList'); if (!list) return;
+  if (!contributions.length) { list.innerHTML = '<div class="empty">Aucune contribution reçue pour le moment.</div>'; return; }
+  const labels = {pending:'En attente',accepted:'Acceptée',rejected:'Refusée'};
+  list.innerHTML = contributions.map(c => `<article class="data-row contribution-row"><div class="contribution-copy"><h3>${esc(c.title || c.type || 'Contribution sans titre')} <span class="status ${c.status}">${labels[c.status] || c.status}</span></h3><p><b>${esc(c.name)}</b> · ${esc(c.studentClass || 'Classe non précisée')} · ${esc(c.email)} · ${esc(c.type)}</p><p>${esc(c.message)}</p>${c.imageUrl ? `<p class="contribution-file">📎 <a href="${esc(c.imageUrl)}" target="_blank" rel="noopener">Ouvrir l’image originale</a> · <a href="${esc(c.imageUrl)}?download=1">Télécharger</a></p><a href="${esc(c.imageUrl)}" target="_blank" rel="noopener"><img class="contribution-preview" src="${esc(c.imageUrl)}" alt="Image jointe à la contribution" loading="lazy"></a>` : '<p class="contribution-file">Aucune image jointe</p>'}<small>Reçue le ${new Date(c.createdAt).toLocaleString('fr-FR')}</small></div><div class="row-actions"><button data-contribution-status="accepted" data-id="${c.id}">Accepter</button><button data-contribution-status="rejected" data-id="${c.id}">Refuser</button><button class="delete" data-contribution-delete="${c.id}">Supprimer</button></div></article>`).join('');
+  list.querySelectorAll('[data-contribution-status]').forEach(btn=>btn.addEventListener('click',async()=>{try{await api(`/api/admin/contributions/${btn.dataset.id}`,{method:'PATCH',body:JSON.stringify({status:btn.dataset.contributionStatus})});await loadContributionsData();await loadDashboard();toast('Statut de la contribution mis à jour.');}catch(e){notice(e.message);}}));
+  list.querySelectorAll('[data-contribution-delete]').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('Supprimer définitivement cette contribution ?'))return;try{await api(`/api/admin/contributions/${btn.dataset.contributionDelete}`,{method:'DELETE'});await loadContributionsData();await loadDashboard();toast('Contribution supprimée.');}catch(e){notice(e.message);}}));
 }
 
 // ---- Rubriques ----
@@ -579,9 +603,9 @@ $("#passwordForm")?.addEventListener("submit", async (event) => {
     return;
   }
 
-  if (data.newPassword.length < 12) {
+  if (data.newPassword.length !== 8) {
     errorElement.textContent =
-      "Le nouveau mot de passe doit contenir au moins 12 caractères.";
+      "Le nouveau mot de passe doit contenir exactement 8 caractères.";
     return;
   }
 

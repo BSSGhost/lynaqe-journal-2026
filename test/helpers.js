@@ -8,7 +8,7 @@ if (!/_test$/.test(process.env.DB_NAME || '')) {
 }
 process.env.NODE_ENV = 'test';
 process.env.UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lj-uploads-'));
-process.env.ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD || 'Mot-de-passe-test-2026!';
+process.env.ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD || 'Test123!';
 process.env.SESSION_DAYS = '1';
 
 const { bootstrap, pool } = require('../server');

@@ -11,7 +11,7 @@ test('démarrage refusé sans ADMIN_PASSWORD valable (aucun mot de passe en dur 
   delete process.env.ADMIN_PASSWORD;
   await assert.rejects(bootstrap(0), /ADMIN_PASSWORD/);
   process.env.ADMIN_PASSWORD = 'trop-court';
-  await assert.rejects(bootstrap(0), /12 caractères/);
+  await assert.rejects(bootstrap(0), /exactement 8 caractères/);
   process.env.ADMIN_PASSWORD = saved;
   const { server } = await startServer(); await close(server);
 });

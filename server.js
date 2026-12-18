@@ -32,7 +32,7 @@ app.use('/uploads', express.static(uploadDir));
 app.use('/admin', express.static(path.join(ROOT, 'admin')));
 const IS_PROD = process.env.NODE_ENV === 'production';
 const COOKIE_NAME = 'lynaqe_session';
-const MIN_PASSWORD_LENGTH = 12;
+const REQUIRED_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_BYTES = 72; // limite réelle de bcrypt
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' } });
 const passwordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' } });
@@ -46,6 +46,14 @@ const storage = multer.diskStorage({ destination: uploadDir, filename: (req, fil
 const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (req, file, cb) => {
   const ok = /\.(pdf|png|jpe?g|webp)$/i.test(file.originalname) && (/^application\/pdf$/.test(file.mimetype) || /^image\/(png|jpeg|webp)$/.test(file.mimetype));
   cb(ok ? null : Object.assign(new Error('Formats autorisés : PDF, JPG, PNG et WEBP.'), { status: 400 }), ok);
+}});
+
+const privateContributionDir = path.join(path.dirname(uploadDir), '.private-contributions');
+fs.mkdirSync(privateContributionDir, { recursive: true });
+const contributionStorage = multer.diskStorage({ destination: privateContributionDir, filename: (req,file,cb) => { const ext=path.extname(file.originalname).toLowerCase(); cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`); } });
+const contributionImage = multer({ storage: contributionStorage, limits: { fileSize: 8 * 1024 * 1024 }, fileFilter: (req, file, cb) => {
+  const ok = /\.(png|jpe?g|webp)$/i.test(file.originalname) && /^image\/(png|jpeg|webp)$/.test(file.mimetype);
+  cb(ok ? null : Object.assign(new Error('Image facultative : formats acceptés JPG, PNG ou WEBP.'), { status: 400 }), ok);
 }});
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const clean = v => String(v ?? '').trim();
@@ -121,16 +129,37 @@ app.get('/api/public/home',async(req,res,next)=>{try{
   ]);
   res.json({articles:articles.map(publicArticle),categories,editions,settings:Object.fromEntries(settings.map(s=>[s.setting_key,s.setting_value]))});
 }catch(e){next(e);}});
+
+// Contributions publiques : les fichiers restent privés au flux de validation éditoriale.
+const contributionLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { error: 'Trop de propositions envoyées. Réessayez plus tard.' } });
+app.post('/api/public/contributions', contributionLimiter, contributionImage.single('image'), async (req,res,next)=>{
+  try {
+    const b=req.body||{};
+    const name=clean(b.name), studentClass=clean(b.studentClass ?? b.class), email=clean(b.email), type=clean(b.type), title=clean(b.title), message=clean(b.message);
+    if(!name || !email || !type || !message) return res.status(400).json({error:'Veuillez renseigner votre nom, votre adresse e-mail, le type et votre proposition.'});
+    if(name.length>140 || studentClass.length>80 || email.length>190 || title.length>220 || message.length>12000) return res.status(400).json({error:'Certains champs dépassent la longueur autorisée.'});
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({error:'Adresse e-mail invalide.'});
+    const imageFile=req.file?req.file.filename:'';
+    await pool.query('INSERT INTO contributions(name,student_class,email,contribution_type,title,message,image_url,status) VALUES(?,?,?,?,?,?,?,?)',[name,studentClass,email,type,title,message,imageFile,'pending']);
+    res.status(201).json({ok:true,message:'Votre contribution a bien été transmise à la rédaction.'});
+  } catch(e){next(e);}
+});
+app.get('/api/admin/contributions',auth,async(req,res,next)=>{try{const [rows]=await pool.query('SELECT id,name,student_class studentClass,email,contribution_type type,title,message,image_url imageFile,status,created_at createdAt FROM contributions ORDER BY created_at DESC');res.json(rows.map(row=>({...row,imageUrl:row.imageFile?`/api/admin/contributions/${row.id}/image`:''})));}catch(e){next(e);}});
+app.get('/api/admin/contributions/:id/image',auth,async(req,res,next)=>{try{const [[row]]=await pool.query('SELECT image_url FROM contributions WHERE id=?',[req.params.id]);if(!row||!row.image_url)return res.status(404).json({error:'Image introuvable.'});const file=path.join(privateContributionDir,path.basename(row.image_url));if(!fs.existsSync(file))return res.status(404).json({error:'Fichier indisponible.'});if(req.query.download==='1')res.setHeader('Content-Disposition',`attachment; filename="${path.basename(file)}"`);res.sendFile(file);}catch(e){next(e);}});
+app.patch('/api/admin/contributions/:id',auth,async(req,res,next)=>{try{const status=clean(req.body?.status);if(!['pending','accepted','rejected'].includes(status))return res.status(400).json({error:'Statut invalide.'});const [r]=await pool.query('UPDATE contributions SET status=? WHERE id=?',[status,req.params.id]);if(!r.affectedRows)return res.status(404).json({error:'Contribution introuvable.'});res.json({ok:true});}catch(e){next(e);}});
+app.delete('/api/admin/contributions/:id',auth,async(req,res,next)=>{try{const [[row]]=await pool.query('SELECT image_url FROM contributions WHERE id=?',[req.params.id]);await pool.query('DELETE FROM contributions WHERE id=?',[req.params.id]);if(row?.image_url){const file=path.join(privateContributionDir,path.basename(row.image_url));fs.promises.unlink(file).catch(()=>{});}res.json({ok:true});}catch(e){next(e);}});
 app.get('/api/admin/dashboard',auth,async(req,res,next)=>{try{
  const [[a]]=await pool.query("SELECT COUNT(*) total,SUM(status='published') published,SUM(status='draft') drafts FROM articles");
  const [[e]]=await pool.query("SELECT COUNT(*) total,SUM(status='published') published FROM editions");
  const [[c]]=await pool.query('SELECT COUNT(*) total FROM categories');
- res.json({articles:a,editions:e,categories:c.total});
+ const [[contrib]]=await pool.query("SELECT COUNT(*) total,SUM(status='pending') pending FROM contributions");
+ res.json({articles:a,editions:e,categories:c.total,contributions:contrib});
 }catch(e){next(e);}});
 app.get('/api/admin/articles',auth,async(req,res,next)=>{try{const [r]=await pool.query('SELECT a.*,c.name category FROM articles a LEFT JOIN categories c ON c.id=a.category_id ORDER BY a.updated_at DESC');res.json(r.map(publicArticle).map((a,i)=>({...a,status:r[i].status,categoryId:r[i].category_id})));}catch(e){next(e);}});
 app.post('/api/admin/articles',auth,async(req,res,next)=>{try{
  const b=req.body; if(!clean(b.title))return res.status(400).json({error:'Le titre est obligatoire.'});
  const title=clean(b.title), excerpt=clean(b.excerpt), content=clean(b.content), categoryId=b.categoryId||null, imageUrl=clean(b.imageUrl), featured=b.featured?1:0, status=b.status==='published'?'published':'draft', readMinutes=Math.max(1,Number(b.readMinutes)||3), publishedAt=b.status==='published'?new Date():null;
+ if(featured){const [featuredRows]=await pool.query("SELECT id FROM articles WHERE is_featured=1 AND status='published' AND id<>? ORDER BY COALESCE(published_at,created_at) DESC LIMIT 1 OFFSET 2",[b.id||0]);if(featuredRows.length){await pool.query('UPDATE articles SET is_featured=0 WHERE id=?',[featuredRows[0].id]);}}
  if(b.id){
   const [result]=await pool.query('UPDATE articles SET title=?,excerpt=?,content=?,category_id=?,image_url=?,is_featured=?,status=?,read_minutes=?,published_at=? WHERE id=?',[title,excerpt,content,categoryId,imageUrl,featured,status,readMinutes,publishedAt,b.id]);
   res.json({ok:true, updated:result.affectedRow>0});
@@ -152,7 +181,7 @@ app.post('/api/admin/password', auth, passwordLimiter, async (req, res, next) =>
     const oldPassword = str(req.body?.oldPassword), newPassword = str(req.body?.newPassword), confirmPassword = str(req.body?.confirmPassword);
     if (!oldPassword || !newPassword || !confirmPassword) return res.status(400).json({ error: 'Tous les champs sont obligatoires.' });
     if (newPassword !== confirmPassword) return res.status(400).json({ error: 'La confirmation ne correspond pas au nouveau mot de passe.' });
-    if (newPassword.length < MIN_PASSWORD_LENGTH) return res.status(400).json({ error: `Le nouveau mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.` });
+    if (newPassword.length !== REQUIRED_PASSWORD_LENGTH) return res.status(400).json({ error: `Le nouveau mot de passe doit contenir exactement ${REQUIRED_PASSWORD_LENGTH} caractères.` });
     if (Buffer.byteLength(newPassword, 'utf8') > MAX_PASSWORD_BYTES) return res.status(400).json({ error: `Le nouveau mot de passe ne doit pas dépasser ${MAX_PASSWORD_BYTES} octets.` });
     if (newPassword === oldPassword) return res.status(400).json({ error: 'Le nouveau mot de passe doit être différent de l’actuel.' });
     if (!(await verifyAdminPassword(oldPassword))) return res.status(400).json({ error: 'Mot de passe actuel incorrect.' });
@@ -172,6 +201,7 @@ app.get('/redaction',(req,res)=>res.sendFile(path.join(ROOT,'admin','index.html'
 app.get('/api/*', (req,res)=>res.status(404).json({error:'Route API introuvable.'}));
 app.use((err,req,res,next)=>{console.error('[LYNAQE JOURNAL]',err.message);if(err.type==='entity.parse.failed')return res.status(400).json({error:'Requête invalide.'});if(err.status===400)return res.status(400).json({error:err.message});if(err instanceof multer.MulterError)return res.status(400).json({error:err.message});res.status(500).json({error:process.env.NODE_ENV==='production'?'Une erreur serveur est survenue.':err.message});});
 async function ensureAuthTables() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS contributions (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,name VARCHAR(140) NOT NULL,student_class VARCHAR(80) DEFAULT '',email VARCHAR(190) NOT NULL,contribution_type VARCHAR(80) NOT NULL,title VARCHAR(220) DEFAULT '',message TEXT NOT NULL,image_url VARCHAR(500) DEFAULT '',status ENUM('pending','accepted','rejected') NOT NULL DEFAULT 'pending',created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,INDEX idx_contributions_status_created(status,created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   // Tables ajoutées sans toucher aux données existantes (les anciennes tables admins / admin_sessions restent intactes).
   await pool.query(`CREATE TABLE IF NOT EXISTS admin_credentials (
     id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
@@ -192,8 +222,8 @@ async function initPasswordSource() {
   envPasswordHash = null;
   const [rows] = await pool.query('SELECT password_hash, env_ref_hash FROM admin_credentials WHERE id=1');
   if (envPassword) {
-    if (envPassword.length < MIN_PASSWORD_LENGTH && !rows.length) throw new Error(`ADMIN_PASSWORD doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.`);
-    if (envPassword.length >= MIN_PASSWORD_LENGTH) envPasswordHash = await bcrypt.hash(envPassword, 12);
+    if (envPassword.length !== REQUIRED_PASSWORD_LENGTH && !rows.length) throw new Error(`ADMIN_PASSWORD doit contenir exactement ${REQUIRED_PASSWORD_LENGTH} caractères.`);
+    if (envPassword.length === REQUIRED_PASSWORD_LENGTH) envPasswordHash = await bcrypt.hash(envPassword, 12);
     // Si ADMIN_PASSWORD a été modifié sur Render depuis le dernier changement fait dans l'interface, la variable d'environnement reprend la main.
     if (envPasswordHash && rows.length && rows[0].env_ref_hash && !(await bcrypt.compare(envPassword, rows[0].env_ref_hash))) {
       await pool.query('DELETE FROM admin_credentials WHERE id=1');
@@ -202,7 +232,7 @@ async function initPasswordSource() {
       console.log('ADMIN_PASSWORD a changé : le nouveau mot de passe de la variable d’environnement est appliqué.');
     }
   }
-  if (!rows.length && !envPasswordHash) throw new Error('Variable d’environnement ADMIN_PASSWORD manquante ou trop courte (12 caractères minimum).');
+  if (!rows.length && !envPasswordHash) throw new Error('Variable d’environnement ADMIN_PASSWORD manquante ou différente de 8 caractères.');
 }
 async function bootstrap(port = PORT) {
   if(!process.env.DB_HOST||!process.env.DB_USER||!process.env.DB_NAME)throw new Error('Configuration MySQL manquante : vérifiez le fichier .env.');

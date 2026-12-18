@@ -82,3 +82,17 @@ INSERT IGNORE INTO site_settings(setting_key,setting_value) VALUES
 ('voice_title','Une idée peut tout changer.'),
 ('voice_description','Un témoignage, une question, une proposition : le journal est aussi votre espace.'),
 ('announcement','LE MÉDIA DES ÉLÈVES, DES IDÉES ET DES INITIATIVES');
+
+CREATE TABLE IF NOT EXISTS contributions (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ name VARCHAR(140) NOT NULL,
+ student_class VARCHAR(80) DEFAULT '',
+ email VARCHAR(190) NOT NULL,
+ contribution_type VARCHAR(80) NOT NULL,
+ title VARCHAR(220) DEFAULT '',
+ message TEXT NOT NULL,
+ image_url VARCHAR(500) DEFAULT '',
+ status ENUM('pending','accepted','rejected') NOT NULL DEFAULT 'pending',
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_contributions_status_created(status,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

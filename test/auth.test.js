@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { pool, PASSWORD, resetAuthState, startServer, call, cookieFrom, login, close } = require('./helpers');
 
 let server, base, cookie;
-const NEW_PASSWORD = 'Nouveau-mot-de-passe-2026!';
+const NEW_PASSWORD = 'NewPwd8!';
 const noHash = r => assert.doesNotMatch(r.text, /\$2[aby]\$|password_hash|env_ref_hash/, 'la réponse ne doit contenir aucune empreinte');
 
 test.before(async () => { await resetAuthState(); ({ server, base } = await startServer()); });
@@ -130,8 +130,8 @@ test('changement de mot de passe : validations', async () => {
   const pw = body => call(base, 'POST', '/api/admin/password', { cookie, json: body });
   assert.equal((await pw({ oldPassword: PASSWORD })).status, 400);
   assert.match((await pw({ oldPassword: PASSWORD, newPassword: NEW_PASSWORD, confirmPassword: 'autre-chose-123456' })).data.error, /confirmation/);
-  assert.match((await pw({ oldPassword: PASSWORD, newPassword: 'court', confirmPassword: 'court' })).data.error, /12 caractères/);
-  assert.match((await pw({ oldPassword: PASSWORD, newPassword: 'x'.repeat(73), confirmPassword: 'x'.repeat(73) })).data.error, /72/);
+  assert.match((await pw({ oldPassword: PASSWORD, newPassword: 'court', confirmPassword: 'court' })).data.error, /exactement 8 caractères/);
+  assert.match((await pw({ oldPassword: PASSWORD, newPassword: 'x'.repeat(73), confirmPassword: 'x'.repeat(73) })).data.error, /exactement 8 caractères/);
   assert.match((await pw({ oldPassword: 'faux-mot-de-passe', newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD })).data.error, /actuel incorrect/);
   assert.match((await pw({ oldPassword: PASSWORD, newPassword: PASSWORD, confirmPassword: PASSWORD })).data.error, /différent/);
   assert.equal((await call(base, 'GET', '/api/auth/me', { cookie })).status, 200, 'les refus ne ferment pas la session');
@@ -159,15 +159,15 @@ test('redémarrage : le mot de passe changé dans l’interface est conservé ta
 });
 
 test('redémarrage avec un nouvel ADMIN_PASSWORD (Render) : la variable d’environnement reprend la main', async () => {
-  const old = process.env.ADMIN_PASSWORD; process.env.ADMIN_PASSWORD = 'Valeur-Render-Rotation-2026';
+  const old = process.env.ADMIN_PASSWORD; process.env.ADMIN_PASSWORD = 'Rend8!OK';
   await close(server); ({ server, base } = await startServer());
-  assert.equal((await login(base, 'Valeur-Render-Rotation-2026')).r.status, 200);
+  assert.equal((await login(base, 'Rend8!OK')).r.status, 200);
   assert.equal((await login(base, NEW_PASSWORD)).r.status, 401);
   process.env.ADMIN_PASSWORD = old;
 });
 
 test('déconnexion : session supprimée côté serveur et cookie effacé', async () => {
-  const { cookie: c } = await login(base, 'Valeur-Render-Rotation-2026');
+  const { cookie: c } = await login(base, 'Rend8!OK');
   const [[b]] = await pool.query('SELECT COUNT(*) n FROM admin_panel_sessions');
   const r = await call(base, 'POST', '/api/auth/logout', { cookie: c });
   assert.equal(r.status, 200);

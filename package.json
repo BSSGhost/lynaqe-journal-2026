@@ -1,11 +1,17 @@
 {
   "name": "lynaqe-journal",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "LYNAQE Journal avec espace de rédaction sécurisé",
+  "description": "Plateforme éditoriale du Journal du LYNAQE de Sédhiou : éditions PDF, actualités et contributions des élèves",
   "main": "server.js",
-  "scripts": {"start": "node server.js", "dev": "node --watch server.js", "test": "node --test --test-concurrency=1 test/auth.test.js test/ratelimit.test.js test/startup-and-cookie.test.js"},
-  "engines": {"node": ">=18"},
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test --test-concurrency=1 test/auth.test.js test/ratelimit.test.js test/startup-and-cookie.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.7",
