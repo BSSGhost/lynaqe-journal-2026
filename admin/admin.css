@@ -268,3 +268,204 @@ dialog[open] { inset: 0; margin: auto; border-radius: 18px; padding: 25px; }
 .help-content h3 span { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 7px; border-radius: 8px; background: var(--gold-soft); color: var(--navy); font-size: 11px; }
 .help-content p { margin: 0; color: var(--muted); line-height: 1.6; }
 .help-content .help-note { padding: 12px 14px; border-radius: 10px; background: var(--gold-soft); color: var(--ink); }
+
+
+/* Refonte complète du thème sombre — surfaces, textes et contrôles */
+:root[data-admin-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0d1420;
+  --white: #172334;
+  --ink: #e8eef7;
+  --muted: #a6b3c5;
+  --line: #2b3a4f;
+  --border: #2d3d52;
+  --gold-soft: #302b22;
+  --shadow: 0 12px 30px rgba(0,0,0,.22);
+}
+:root[data-admin-theme="dark"] body,
+:root[data-admin-theme="dark"] .main,
+:root[data-admin-theme="dark"] .page {
+  background: var(--paper);
+  color: var(--ink);
+}
+:root[data-admin-theme="dark"] .topbar {
+  border-color: var(--line);
+}
+:root[data-admin-theme="dark"] .topbar h1,
+:root[data-admin-theme="dark"] .stats strong,
+:root[data-admin-theme="dark"] .data-row h3,
+:root[data-admin-theme="dark"] .panel h2,
+:root[data-admin-theme="dark"] .dialog-head h2,
+:root[data-admin-theme="dark"] .help-content h3,
+:root[data-admin-theme="dark"] .confirm-dialog h2 {
+  color: #f0f4fa;
+}
+:root[data-admin-theme="dark"] .user-chip,
+:root[data-admin-theme="dark"] .stats article,
+:root[data-admin-theme="dark"] .quick-card,
+:root[data-admin-theme="dark"] .section-toolbar,
+:root[data-admin-theme="dark"] .data-row,
+:root[data-admin-theme="dark"] .panel,
+:root[data-admin-theme="dark"] .empty,
+:root[data-admin-theme="dark"] .user-chip .avatar {
+  background: #172334;
+  color: var(--ink);
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+}
+:root[data-admin-theme="dark"] .user-chip .avatar,
+:root[data-admin-theme="dark"] .quick-card > span,
+:root[data-admin-theme="dark"] .help-content h3 span {
+  background: #393324;
+  color: #e6c987;
+}
+:root[data-admin-theme="dark"] .user-chip b,
+:root[data-admin-theme="dark"] .quick-card b,
+:root[data-admin-theme="dark"] .form-grid label,
+:root[data-admin-theme="dark"] .login-card label {
+  color: #e6edf6;
+}
+:root[data-admin-theme="dark"] .user-chip small,
+:root[data-admin-theme="dark"] .stats span,
+:root[data-admin-theme="dark"] .stats small,
+:root[data-admin-theme="dark"] .quick-card small,
+:root[data-admin-theme="dark"] .section-toolbar p,
+:root[data-admin-theme="dark"] .data-row p,
+:root[data-admin-theme="dark"] .panel > .muted,
+:root[data-admin-theme="dark"] .contribution-copy small,
+:root[data-admin-theme="dark"] .help-content p {
+  color: var(--muted);
+}
+:root[data-admin-theme="dark"] .stats article:after {
+  background: linear-gradient(90deg,#b99550,#e0c786);
+}
+:root[data-admin-theme="dark"] .welcome {
+  border-color: #34445a;
+  background: radial-gradient(circle at 88% 12%,rgba(199,164,93,.16),transparent 27%),linear-gradient(115deg,#17283e,#203650);
+}
+:root[data-admin-theme="dark"] .welcome p { color: #c0ccda; }
+:root[data-admin-theme="dark"] .welcome a {
+  background: #d4b875;
+  color: #172334;
+}
+:root[data-admin-theme="dark"] .secondary,
+:root[data-admin-theme="dark"] .row-actions button,
+:root[data-admin-theme="dark"] .close {
+  background: #223248;
+  color: #e4ebf4;
+  border-color: #40536c;
+}
+:root[data-admin-theme="dark"] .secondary:hover,
+:root[data-admin-theme="dark"] .row-actions button:hover {
+  background: #2c4059;
+  border-color: #b99a5b;
+  color: #f4d99c;
+}
+:root[data-admin-theme="dark"] .primary {
+  background: #c6a65f;
+  border-color: #c6a65f;
+  color: #172334;
+  box-shadow: none;
+}
+:root[data-admin-theme="dark"] .primary:hover {
+  background: #ddc17e;
+  border-color: #ddc17e;
+}
+:root[data-admin-theme="dark"] .form-grid input:not([type="checkbox"]):not([type="file"]),
+:root[data-admin-theme="dark"] .form-grid textarea,
+:root[data-admin-theme="dark"] .form-grid select,
+:root[data-admin-theme="dark"] .login-card input {
+  background: #101b2a;
+  color: #edf3fa;
+  border-color: #3b4d64;
+}
+:root[data-admin-theme="dark"] input::placeholder,
+:root[data-admin-theme="dark"] textarea::placeholder {
+  color: #8190a4;
+}
+:root[data-admin-theme="dark"] .form-grid input:focus,
+:root[data-admin-theme="dark"] .form-grid textarea:focus,
+:root[data-admin-theme="dark"] .form-grid select:focus {
+  border-color: #c6a65f;
+  outline-color: rgba(198,166,95,.28);
+}
+:root[data-admin-theme="dark"] .notice {
+  background: #352d1e;
+  border-color: #66532f;
+  color: #f0d79e;
+}
+:root[data-admin-theme="dark"] .empty {
+  border-style: dashed;
+  border-color: #46566b;
+}
+:root[data-admin-theme="dark"] .status.draft { background: #29384b; color: #c6d2e1; }
+:root[data-admin-theme="dark"] .status.published,
+:root[data-admin-theme="dark"] .status.accepted { background: #183d32; color: #8fe0bd; }
+:root[data-admin-theme="dark"] .status.pending { background: #46371e; color: #f0d18a; }
+:root[data-admin-theme="dark"] .status.rejected { background: #482b30; color: #ffaaa9; }
+:root[data-admin-theme="dark"] dialog,
+:root[data-admin-theme="dark"] dialog[open],
+:root[data-admin-theme="dark"] .help-dialog,
+:root[data-admin-theme="dark"] .confirm-dialog {
+  background: #172334;
+  color: var(--ink);
+  border-color: #3a4b61;
+}
+:root[data-admin-theme="dark"] .dialog-head,
+:root[data-admin-theme="dark"] .dialog-actions {
+  border-color: var(--line);
+}
+:root[data-admin-theme="dark"] .help-content section {
+  border-color: var(--line);
+}
+:root[data-admin-theme="dark"] .help-content h3 span {
+  color: #e6c987;
+}
+:root[data-admin-theme="dark"] .help-content .help-note {
+  background: #302b22;
+  color: #e8dfca;
+}
+:root[data-admin-theme="dark"] .contribution-preview {
+  background: #101b2a;
+  border-color: var(--border);
+}
+:root[data-admin-theme="dark"] .contribution-file a { color: #e2c47f; }
+:root[data-admin-theme="dark"] .confirm-dialog .confirm-icon {
+  background: #482b30;
+  color: #ffaaa9;
+}
+:root[data-admin-theme="dark"] .toast {
+  background: #26374d;
+  border-color: #43566f;
+}
+:root[data-admin-theme="dark"] .topbar-actions .secondary {
+  background: #26374d;
+  color: #f0d18b;
+}
+:root[data-admin-theme="dark"] .topbar-actions .secondary:hover {
+  background: #344861;
+}
+:root[data-admin-theme="dark"] .nav-btn.active {
+  background: linear-gradient(100deg,rgba(199,164,93,.24),rgba(199,164,93,.09));
+}
+:root[data-admin-theme="dark"] .nav-btn.active:before {
+  background: #d2b36e;
+  color: #172334;
+}
+:root[data-admin-theme="dark"] .upload-row input[type="file"] {
+  color: #b6c2d1;
+}
+:root[data-admin-theme="dark"] .error { color: #ff9c9c; }
+:root[data-admin-theme="dark"] .back-link { color: #a9b5c5; }
+:root[data-admin-theme="dark"] .login-card {
+  background: #172334;
+  border-color: #34465d;
+}
+:root[data-admin-theme="dark"] .login-card h1 { color: #f0f4fa; }
+:root[data-admin-theme="dark"] .login-card .muted,
+:root[data-admin-theme="dark"] .login-card .info { color: #a6b3c5; }
+:root[data-admin-theme="dark"] .login-card label { color: #e6edf6; }
+:root[data-admin-theme="dark"] .login-card .toggle-pw {
+  background: #2b3d54;
+  color: #e4ebf4;
+}
