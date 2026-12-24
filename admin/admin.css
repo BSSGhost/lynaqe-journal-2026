@@ -205,3 +205,15 @@ dialog[open] { inset: 0; margin: auto; border-radius: 18px; padding: 25px; }
   .login-card h1 { font-size: 27px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *:before, *:after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+
+/* Dialogues de confirmation natifs au site */
+.confirm-dialog { width: min(420px, calc(100% - 32px)); padding: 30px; border: 1px solid var(--border); border-radius: 18px; text-align: center; box-shadow: 0 24px 80px rgba(10,24,42,.25); }
+.confirm-dialog::backdrop { background: rgba(9,20,36,.62); backdrop-filter: blur(4px); }
+.confirm-dialog .confirm-icon { display:grid; place-items:center; width:42px; height:42px; margin:0 auto 14px; border-radius:50%; background:#fff1ed; color:#b94b3d; font-weight:900; font-size:22px; }
+.confirm-dialog h2 { margin:0 0 9px; color:var(--navy); font:700 22px Georgia,serif; }
+.confirm-dialog p { margin:0; color:var(--muted); }
+.confirm-actions { display:flex; justify-content:center; gap:10px; margin-top:24px; }
+.confirm-actions button { min-width:112px; }
+.confirm-actions .danger { border:1px solid #b94343; border-radius:9px; padding:10px 15px; background:#b94343; color:#fff; font-weight:750; }
+@media(max-width:520px) { .confirm-dialog { padding:24px 19px; } .confirm-actions button { flex:1; } }
