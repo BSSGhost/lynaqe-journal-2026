@@ -186,7 +186,8 @@ app.post('/api/admin/upload', auth, upload.single('file'), async (req, res, next
       .replace(/^-+|-+$/g, '')
       .slice(0, 50) || 'fichier';
     const objectPath = `${new Date().getUTCFullYear()}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${safe}${ext}`;
-    const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    // SUPABASE_URL doit être l'URL racine du projet ; on retire tout chemin éventuel pour éviter les routes doublées (PGRST125).
+    const supabaseUrl = process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL.trim()).origin : '';
     const supabaseKey = process.env.SUPABASE_SECRET_KEY || '';
 
     let publicUrl;
