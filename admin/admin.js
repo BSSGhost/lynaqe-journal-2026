@@ -625,7 +625,7 @@ $$(".uploadBtn").forEach((button) => {
     }
 
     const formData = new FormData();
-    const bucket = fileInput.id === "editionPdfFile" ? "editions" : "actualites";
+    const bucket = fileInput.id.startsWith("edition") ? "editions" : "actualites";
     formData.append("bucket", bucket);
     formData.append("file", file);
 
