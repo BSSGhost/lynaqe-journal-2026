@@ -757,6 +757,39 @@ $$("[data-go]").forEach((button) => {
   });
 });
 
+// ---- Thème clair / sombre ----
+function applyAdminTheme(theme) {
+  const selected = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.adminTheme = selected;
+  const button = $("#themeBtn");
+  if (button) {
+    button.textContent = selected === "dark" ? "🌙" : "☀️";
+    button.setAttribute("aria-label", selected === "dark" ? "Activer le thème clair" : "Activer le thème sombre");
+    button.setAttribute("aria-pressed", String(selected === "dark"));
+    button.title = selected === "dark" ? "Passer au thème clair" : "Passer au thème sombre";
+  }
+}
+let adminTheme = "light";
+try { adminTheme = localStorage.getItem("lynaqe-admin-theme") || "light"; } catch (_) {}
+applyAdminTheme(adminTheme);
+$("#themeBtn")?.addEventListener("click", () => {
+  adminTheme = adminTheme === "dark" ? "light" : "dark";
+  applyAdminTheme(adminTheme);
+  try { localStorage.setItem("lynaqe-admin-theme", adminTheme); } catch (_) {}
+});
+
+// ---- Aide intégrée ----
+const helpDialog = $("#helpDialog");
+function closeHelpDialog() { if (helpDialog?.open) helpDialog.close(); }
+$("#helpBtn")?.addEventListener("click", () => {
+  if (helpDialog && !helpDialog.open) helpDialog.showModal();
+});
+$("#closeHelp")?.addEventListener("click", closeHelpDialog);
+$("#closeHelpFooter")?.addEventListener("click", closeHelpDialog);
+helpDialog?.addEventListener("click", (event) => {
+  if (event.target === helpDialog) closeHelpDialog();
+});
+
 // ---- Initialisation ----
 
 async function init() {
