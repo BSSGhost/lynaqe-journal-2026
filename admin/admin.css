@@ -217,3 +217,54 @@ dialog[open] { inset: 0; margin: auto; border-radius: 18px; padding: 25px; }
 .confirm-actions button { min-width:112px; }
 .confirm-actions .danger { border:1px solid #b94343; border-radius:9px; padding:10px 15px; background:#b94343; color:#fff; font-weight:750; }
 @media(max-width:520px) { .confirm-dialog { padding:24px 19px; } .confirm-actions button { flex:1; } }
+
+
+/* Thème sombre de l'espace de rédaction */
+:root[data-admin-theme="dark"] {
+  color-scheme: dark;
+  --paper: #101722;
+  --white: #1a2635;
+  --ink: #e8edf4;
+  --muted: #a5b1c1;
+  --line: #334154;
+  --border: #3a485b;
+  --gold-soft: #3b3427;
+  --shadow: 0 8px 28px rgba(0,0,0,.22);
+}
+:root[data-admin-theme="dark"] body,
+:root[data-admin-theme="dark"] .main,
+:root[data-admin-theme="dark"] .content,
+:root[data-admin-theme="dark"] .page { background-color: var(--paper); color: var(--ink); }
+:root[data-admin-theme="dark"] .topbar,
+:root[data-admin-theme="dark"] .panel,
+:root[data-admin-theme="dark"] .stat-card,
+:root[data-admin-theme="dark"] .data-row,
+:root[data-admin-theme="dark"] .welcome,
+:root[data-admin-theme="dark"] .card,
+:root[data-admin-theme="dark"] .settings-card,
+:root[data-admin-theme="dark"] dialog { background: #1a2635; color: var(--ink); border-color: var(--border); }
+:root[data-admin-theme="dark"] h1,
+:root[data-admin-theme="dark"] h2,
+:root[data-admin-theme="dark"] h3,
+:root[data-admin-theme="dark"] label { color: #edf2f8; }
+:root[data-admin-theme="dark"] p,
+:root[data-admin-theme="dark"] small,
+:root[data-admin-theme="dark"] .muted { color: var(--muted); }
+:root[data-admin-theme="dark"] input,
+:root[data-admin-theme="dark"] textarea,
+:root[data-admin-theme="dark"] select { background: #111c2a; color: #edf2f8; border-color: #46566c; }
+:root[data-admin-theme="dark"] .secondary,
+:root[data-admin-theme="dark"] .close { background: #26364a; color: #edf2f8; border-color: #46566c; }
+:root[data-admin-theme="dark"] .data-row,
+:root[data-admin-theme="dark"] .stat-card,
+:root[data-admin-theme="dark"] .panel { box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+:root[data-admin-theme="dark"] .confirm-dialog .confirm-icon { background: #49302d; color: #ffaaa0; }
+:root[data-admin-theme="dark"] .help-content section { border-color: var(--border); }
+.help-dialog { width: min(620px, calc(100% - 30px)); max-height: min(86vh, 760px); padding: 25px; border: 1px solid var(--border); border-radius: 18px; background: #fff; color: var(--ink); box-shadow: 0 24px 80px rgba(10,24,42,.25); }
+.help-dialog::backdrop { background: rgba(9,20,36,.62); backdrop-filter: blur(4px); }
+.help-content { display: grid; gap: 15px; }
+.help-content section { padding: 0 0 13px; border-bottom: 1px solid var(--line); }
+.help-content h3 { margin: 0 0 5px; color: var(--navy); font-size: 14px; }
+.help-content h3 span { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 7px; border-radius: 8px; background: var(--gold-soft); color: var(--navy); font-size: 11px; }
+.help-content p { margin: 0; color: var(--muted); line-height: 1.6; }
+.help-content .help-note { padding: 12px 14px; border-radius: 10px; background: var(--gold-soft); color: var(--ink); }
