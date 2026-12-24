@@ -80,6 +80,35 @@ async function api(url, opts = {}) {
   return data;
 }
 
+// ---- Notifications et confirmations intégrées au site ----
+
+function confirmSite(message, title = "Confirmer la suppression") {
+  const dialog = $("#confirmDialog");
+  const text = $("#confirmMessage");
+  const heading = $("#confirmTitle");
+  if (!dialog || !text || !heading) return Promise.resolve(false);
+  heading.textContent = title;
+  text.textContent = message;
+  return new Promise(resolve => {
+    const yes = $("#confirmYes");
+    const no = $("#confirmNo");
+    const finish = value => {
+      dialog.close();
+      yes.removeEventListener("click", onYes);
+      no.removeEventListener("click", onNo);
+      dialog.removeEventListener("cancel", onCancel);
+      resolve(value);
+    };
+    const onYes = () => finish(true);
+    const onNo = () => finish(false);
+    const onCancel = event => { event.preventDefault(); finish(false); };
+    yes.addEventListener("click", onYes);
+    no.addEventListener("click", onNo);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+  });
+}
+
 // ---- Notifications ----
 
 function toast(message) {
@@ -333,7 +362,7 @@ function renderArticles() {
     )
     .join("");
   list.querySelectorAll('[data-edit-article]').forEach(btn=>btn.addEventListener('click',async()=>{await loadCategoriesData();const item=articles.find(a=>String(a.id)===btn.dataset.editArticle);if(item)openEditor('article',item);}));
-  list.querySelectorAll('[data-delete-article]').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('Supprimer cet article ?'))return;try{await api(`/api/admin/articles/${btn.dataset.deleteArticle}`,{method:'DELETE'});await loadArticlesData();await loadDashboard();toast('Article supprimé.');}catch(e){notice(e.message);}}));
+  list.querySelectorAll('[data-delete-article]').forEach(btn=>btn.addEventListener('click',async()=>{if(!(await confirmSite('Cette action supprimera définitivement cet article.','Supprimer cet article ?')))return;try{await api(`/api/admin/articles/${btn.dataset.deleteArticle}`,{method:'DELETE'});await loadArticlesData();await loadDashboard();toast('Article supprimé.');}catch(e){notice(e.message);}}));
 }
 
 // ---- Éditions PDF ----
@@ -374,7 +403,7 @@ function renderEditions() {
     )
     .join("");
   list.querySelectorAll('[data-edit-edition]').forEach(btn=>btn.addEventListener('click',()=>{const item=editions.find(a=>String(a.id)===btn.dataset.editEdition);if(item)openEditor('edition',{...item,editionDate:item.edition_date,pdfUrl:item.pdf_url,coverUrl:item.cover_url});}));
-  list.querySelectorAll('[data-delete-edition]').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('Supprimer cette édition ?'))return;try{await api(`/api/admin/editions/${btn.dataset.deleteEdition}`,{method:'DELETE'});await loadEditionsData();await loadDashboard();toast('Édition supprimée.');}catch(e){notice(e.message);}}));
+  list.querySelectorAll('[data-delete-edition]').forEach(btn=>btn.addEventListener('click',async()=>{if(!(await confirmSite('Cette action supprimera définitivement cette édition PDF.','Supprimer cette édition ?')))return;try{await api(`/api/admin/editions/${btn.dataset.deleteEdition}`,{method:'DELETE'});await loadEditionsData();await loadDashboard();toast('Édition supprimée.');}catch(e){notice(e.message);}}));
 }
 
 // ---- Contributions des élèves ----
@@ -389,7 +418,7 @@ function renderContributions() {
   const labels = {pending:'En attente',accepted:'Acceptée',rejected:'Refusée'};
   list.innerHTML = contributions.map(c => `<article class="data-row contribution-row"><div class="contribution-copy"><h3>${esc(c.title || c.type || 'Contribution sans titre')} <span class="status ${c.status}">${labels[c.status] || c.status}</span></h3><p><b>${esc(c.name)}</b> · ${esc(c.studentClass || 'Classe non précisée')} · ${esc(c.email)} · ${esc(c.type)}</p><p>${esc(c.message)}</p>${c.imageUrl ? `<p class="contribution-file">📎 <a href="${esc(c.imageUrl)}" target="_blank" rel="noopener">Ouvrir l’image originale</a> · <a href="${esc(c.imageUrl)}?download=1">Télécharger</a></p><a href="${esc(c.imageUrl)}" target="_blank" rel="noopener"><img class="contribution-preview" src="${esc(c.imageUrl)}" alt="Image jointe à la contribution" loading="lazy"></a>` : '<p class="contribution-file">Aucune image jointe</p>'}<small>Reçue le ${new Date(c.createdAt).toLocaleString('fr-FR')}</small></div><div class="row-actions"><button data-contribution-status="accepted" data-id="${c.id}">Accepter</button><button data-contribution-status="rejected" data-id="${c.id}">Refuser</button><button class="delete" data-contribution-delete="${c.id}">Supprimer</button></div></article>`).join('');
   list.querySelectorAll('[data-contribution-status]').forEach(btn=>btn.addEventListener('click',async()=>{try{await api(`/api/admin/contributions/${btn.dataset.id}`,{method:'PATCH',body:JSON.stringify({status:btn.dataset.contributionStatus})});await loadContributionsData();await loadDashboard();toast('Statut de la contribution mis à jour.');}catch(e){notice(e.message);}}));
-  list.querySelectorAll('[data-contribution-delete]').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('Supprimer définitivement cette contribution ?'))return;try{await api(`/api/admin/contributions/${btn.dataset.contributionDelete}`,{method:'DELETE'});await loadContributionsData();await loadDashboard();toast('Contribution supprimée.');}catch(e){notice(e.message);}}));
+  list.querySelectorAll('[data-contribution-delete]').forEach(btn=>btn.addEventListener('click',async()=>{if(!(await confirmSite('Cette contribution sera définitivement supprimée.','Supprimer la contribution ?')))return;try{await api(`/api/admin/contributions/${btn.dataset.contributionDelete}`,{method:'DELETE'});await loadContributionsData();await loadDashboard();toast('Contribution supprimée.');}catch(e){notice(e.message);}}));
 }
 
 // ---- Rubriques ----
