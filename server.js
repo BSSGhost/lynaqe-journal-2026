@@ -185,18 +185,18 @@ app.post('/api/admin/upload', auth, upload.single('file'), async (req, res, next
       .replace(/[^a-zA-Z0-9_-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 50) || 'fichier';
-    const objectPath = \`\${new Date().getUTCFullYear()}/\${Date.now()}-\${crypto.randomBytes(6).toString('hex')}-\${safe}\${ext}\`;
+    const objectPath = `${new Date().getUTCFullYear()}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${safe}${ext}`;
     const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
     const supabaseKey = process.env.SUPABASE_SECRET_KEY || '';
 
     let publicUrl;
     if (supabaseUrl && supabaseKey) {
       const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
-      const response = await fetch(\`\${supabaseUrl}/storage/v1/object/\${bucket}/\${encodedPath}\`, {
+      const response = await fetch(`${supabaseUrl}/storage/v1/object/${bucket}/${encodedPath}`, {
         method: 'POST',
         headers: {
           apikey: supabaseKey,
-          Authorization: \`Bearer \${supabaseKey}\`,
+          Authorization: `Bearer ${supabaseKey}`,
           'Content-Type': req.file.mimetype,
           'x-upsert': 'true'
         },
@@ -207,11 +207,11 @@ app.post('/api/admin/upload', auth, upload.single('file'), async (req, res, next
         console.error('[STORAGE UPLOAD]', response.status, detail);
         return res.status(502).json({ error: 'Le stockage distant a refusé le fichier. Vérifiez que le bucket Supabase « ' + bucket + ' » existe et est public.' });
       }
-      publicUrl = \`\${supabaseUrl}/storage/v1/object/public/\${bucket}/\${encodedPath}\`;
+      publicUrl = `${supabaseUrl}/storage/v1/object/public/${bucket}/${encodedPath}`;
     } else {
-      const filename = \`\${Date.now()}-\${safe}\${ext}\`;
+      const filename = `${Date.now()}-${safe}${ext}`;
       await fs.promises.writeFile(path.join(uploadDir, filename), req.file.buffer);
-      publicUrl = \`/uploads/\${filename}\`;
+      publicUrl = `/uploads/${filename}`;
     }
 
     res.status(201).json({ url: publicUrl, name: req.file.originalname, mime: req.file.mimetype, size: req.file.size });
