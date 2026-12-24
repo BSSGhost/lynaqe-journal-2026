@@ -9,11 +9,39 @@ const revealObserver = new IntersectionObserver(entries => entries.forEach(entry
 document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 function imageStyle(url) { return url ? `style="background-image:linear-gradient(0deg,#10152255,#10152208),url('${esc(url).replace(/'/g,'%27')}');background-size:cover;background-position:center"` : ''; }
+function openArticle(article, index) {
+ const modal = $('#articleReader');
+ if (!modal) return;
+ const image = $('#readerImage');
+ image.style.backgroundImage = article.imageUrl ? `linear-gradient(0deg,#0b1930aa,#0b193022),url("${String(article.imageUrl).replace(/["\\\\]/g,'') }")` : 'linear-gradient(135deg,#152a45,#344b68)';
+ image.hidden = !article.imageUrl;
+ $('#readerCategory').textContent = article.category || 'ACTUALITÉ';
+ $('#readerNumber').textContent = `LECTURE · ${String(index + 1).padStart(2,'0')}`;
+ $('#readerTitle').textContent = article.title || 'Actualité du LYNAQE';
+ $('#readerExcerpt').textContent = article.excerpt || '';
+ $('#readerMeta').textContent = `LE JOURNAL DU LYNAQE  ·  ${article.readMinutes || 3} MIN DE LECTURE`;
+ const body = $('#readerBody');
+ body.textContent = article.content || article.excerpt || 'Aucun texte complémentaire.';
+ body.style.whiteSpace = 'pre-wrap';
+ modal.classList.add('is-opening');
+ modal.hidden = false;
+ document.body.classList.add('reader-open');
+ requestAnimationFrame(() => { modal.classList.add('is-visible'); modal.classList.remove('is-opening'); });
+ $('#readerClose').focus();
+}
+function closeArticle() {
+ const modal = $('#articleReader');
+ if (!modal || modal.hidden) return;
+ modal.classList.remove('is-visible');
+ document.body.classList.remove('reader-open');
+ window.setTimeout(() => { modal.hidden = true; }, 280);
+}
 function renderNews(articles) {
  const grid = $('#newsGrid');
  if (!articles.length) { grid.innerHTML = '<div class="edition-empty"><h3>Aucune actualité publiée pour le moment.</h3><p>Revenez bientôt découvrir les nouvelles du LYNAQE.</p></div>'; return; }
- grid.innerHTML = articles.slice(0,3).map((article,index) => `<article class="news-card reveal"><div class="news-image" ${imageStyle(article.imageUrl)}><span class="card-number">${String(index+1).padStart(2,'0')}</span><span class="photo-tag">${esc(article.category || 'ACTUALITÉ')}</span></div><div class="news-content"><div class="article-meta"><span>LYNAQE · À LA UNE</span><span>${article.readMinutes || 3} MIN</span></div><h3>${esc(article.title)}</h3><p>${esc(article.excerpt || '')}</p>${article.content ? `<details class="news-details"><summary>Lire l'actualité</summary><div>${esc(article.content).replace(/\n/g,'<br>')}</div></details>` : ''}</div></article>`).join('');
+ grid.innerHTML = articles.slice(0,3).map((article,index) => `<article class="news-card reveal" style="--card-index:${index}"><button class="news-open" type="button" data-news-index="${index}" aria-label="Lire : ${esc(article.title)}"><div class="news-image" ${imageStyle(article.imageUrl)}><span class="card-number">${String(index+1).padStart(2,'0')}</span><span class="photo-tag">${esc(article.category || 'ACTUALITÉ')}</span><span class="news-image-action">DÉCOUVRIR <b>↗</b></span></div><div class="news-content"><div class="article-meta"><span>LYNAQE · À LA UNE</span><span>${article.readMinutes || 3} MIN</span></div><h3>${esc(article.title)}</h3><p>${esc(article.excerpt || '')}</p><span class="news-read-link">Lire l'article <b>→</b></span></div></button></article>`).join('');
  grid.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+ grid.querySelectorAll('[data-news-index]').forEach(button => button.addEventListener('click', () => openArticle(articles[Number(button.dataset.newsIndex)], Number(button.dataset.newsIndex))));
 }
 function renderEditions(editions) {
  const grid = $('#editionGrid'); $('#editionCount').textContent = `${editions.length} NUMÉRO${editions.length > 1 ? 'S' : ''}`;
@@ -23,3 +51,7 @@ function renderEditions(editions) {
 }
 (async () => { try { const response = await fetch('/api/public/home'); if (!response.ok) throw new Error('Contenus indisponibles'); const data = await response.json(); const articles = data.articles || []; const featured = articles.filter(article => article.featured); const selected = [...featured, ...articles.filter(article => !article.featured)].slice(0,3); renderNews(selected); renderEditions(data.editions || []); } catch (error) { console.warn(error); $('#editionCount').textContent = 'INDISPONIBLE'; } })();
 $('#contributeForm').addEventListener('submit', async event => { event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; const button = form.querySelector('button[type="submit"]'); const original = button.innerHTML; button.disabled = true; button.textContent = 'Envoi en cours…'; try { const response = await fetch('/api/public/contributions', { method:'POST', body:new FormData(form) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Impossible de transmettre la contribution.'); $('#formSuccess').hidden = false; form.reset(); toast('Votre contribution a été envoyée à la rédaction.'); } catch (error) { toast(error.message || 'Une erreur est survenue. Réessayez.'); } finally { button.disabled = false; button.innerHTML = original; } });
+
+$('#readerClose')?.addEventListener('click', closeArticle);
+$('#articleReader')?.addEventListener('click', event => { if (event.target === $('#articleReader')) closeArticle(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeArticle(); });
