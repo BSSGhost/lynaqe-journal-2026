@@ -38,12 +38,7 @@ const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, skipSuccess
 const passwordLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false, message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' } });
 // Les réponses d'authentification et d'administration ne doivent jamais être mises en cache.
 app.use(['/api/auth', '/api/admin'], (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-const storage = multer.diskStorage({ destination: uploadDir, filename: (req, file, cb) => {
-  const ext = path.extname(file.originalname).toLowerCase();
-  const safe = path.basename(file.originalname, ext).normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'fichier';
-  cb(null, `${Date.now()}-${safe}${ext}`);
-}});
-const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (req, file, cb) => {
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 }, fileFilter: (req, file, cb) => {
   const ok = /\.(pdf|png|jpe?g|webp)$/i.test(file.originalname) && (/^application\/pdf$/.test(file.mimetype) || /^image\/(png|jpeg|webp)$/.test(file.mimetype));
   cb(ok ? null : Object.assign(new Error('Formats autorisés : PDF, JPG, PNG et WEBP.'), { status: 400 }), ok);
 }});
@@ -162,7 +157,7 @@ app.post('/api/admin/articles',auth,async(req,res,next)=>{try{
  if(featured){const [featuredRows]=await pool.query("SELECT id FROM articles WHERE is_featured=1 AND status='published' AND id<>? ORDER BY COALESCE(published_at,created_at) DESC LIMIT 1 OFFSET 2",[b.id||0]);if(featuredRows.length){await pool.query('UPDATE articles SET is_featured=0 WHERE id=?',[featuredRows[0].id]);}}
  if(b.id){
   const [result]=await pool.query('UPDATE articles SET title=?,excerpt=?,content=?,category_id=?,image_url=?,is_featured=?,status=?,read_minutes=?,published_at=? WHERE id=?',[title,excerpt,content,categoryId,imageUrl,featured,status,readMinutes,publishedAt,b.id]);
-  res.json({ok:true, updated:result.affectedRow>0});
+  res.json({ok:true, updated:result.affectedRows>0});
  }else{ await pool.query('INSERT INTO articles(title,excerpt,content,category_id,image_url,is_featured,status,read_minutes,published_at) VALUES(?,?,?,?,?,?,?,?,?)',[title,excerpt,content,categoryId,imageUrl,featured,status,readMinutes,publishedAt]); res.json({ok:true});}
 }catch(e){next(e);}});
 app.delete('/api/admin/articles/:id',auth,async(req,res,next)=>{try{await pool.query('DELETE FROM articles WHERE id=?',[req.params.id]);res.json({ok:true});}catch(e){next(e);}});
@@ -174,7 +169,56 @@ app.post('/api/admin/editions',auth,async(req,res,next)=>{try{const b=req.body;i
 app.delete('/api/admin/editions/:id',auth,async(req,res,next)=>{try{await pool.query('DELETE FROM editions WHERE id=?',[req.params.id]);res.json({ok:true});}catch(e){next(e);}});
 app.get('/api/admin/settings',auth,async(req,res,next)=>{try{const [r]=await pool.query('SELECT setting_key,setting_value FROM site_settings');res.json(Object.fromEntries(r.map(x=>[x.setting_key,x.setting_value])));}catch(e){next(e);}});
 app.put('/api/admin/settings',auth,async(req,res,next)=>{try{const allowed=['hero_title','hero_description','hero_kicker','featured_heading','latest_heading','rubrics_heading','voice_title','voice_description','announcement'];for(const k of allowed)if(req.body[k]!==undefined)await pool.query('INSERT INTO site_settings(setting_key,setting_value) VALUES(?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)',[k,clean(req.body[k])]);res.json({ok:true});}catch(e){next(e);}});
-app.post('/api/admin/upload',auth,upload.single('file'),(req,res)=>{if(!req.file)return res.status(400).json({error:'Aucun fichier reçu.'});res.json({url:`/uploads/${req.file.filename}`,name:req.file.originalname,mime:req.file.mimetype,size:req.file.size});});
+app.post('/api/admin/upload', auth, upload.single('file'), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Aucun fichier reçu.' });
+
+    const bucket = clean(req.body?.bucket);
+    const allowedBuckets = ['editions', 'actualites'];
+    if (!allowedBuckets.includes(bucket)) {
+      return res.status(400).json({ error: 'Destination de fichier invalide.' });
+    }
+
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    const safe = path.basename(req.file.originalname, ext)
+      .normalize('NFKD')
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 50) || 'fichier';
+    const objectPath = \`\${new Date().getUTCFullYear()}/\${Date.now()}-\${crypto.randomBytes(6).toString('hex')}-\${safe}\${ext}\`;
+    const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    const supabaseKey = process.env.SUPABASE_SECRET_KEY || '';
+
+    let publicUrl;
+    if (supabaseUrl && supabaseKey) {
+      const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
+      const response = await fetch(\`\${supabaseUrl}/storage/v1/object/\${bucket}/\${encodedPath}\`, {
+        method: 'POST',
+        headers: {
+          apikey: supabaseKey,
+          Authorization: \`Bearer \${supabaseKey}\`,
+          'Content-Type': req.file.mimetype,
+          'x-upsert': 'true'
+        },
+        body: req.file.buffer
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        console.error('[STORAGE UPLOAD]', response.status, detail);
+        return res.status(502).json({ error: 'Le stockage distant a refusé le fichier. Vérifiez que le bucket Supabase « ' + bucket + ' » existe et est public.' });
+      }
+      publicUrl = \`\${supabaseUrl}/storage/v1/object/public/\${bucket}/\${encodedPath}\`;
+    } else {
+      const filename = \`\${Date.now()}-\${safe}\${ext}\`;
+      await fs.promises.writeFile(path.join(uploadDir, filename), req.file.buffer);
+      publicUrl = \`/uploads/\${filename}\`;
+    }
+
+    res.status(201).json({ url: publicUrl, name: req.file.originalname, mime: req.file.mimetype, size: req.file.size });
+  } catch (error) {
+    next(error);
+  }
+});
 app.post('/api/admin/password', auth, passwordLimiter, async (req, res, next) => {
   try {
     const str = v => (typeof v === 'string' ? v : '');
