@@ -468,6 +468,14 @@ function openEditor(type, item = {}) {
   $("#editionFields").hidden = type !== "edition";
   $("#categoryFields").hidden = type !== "category";
 
+  // Les champs requis des autres formulaires ne doivent pas bloquer la validation.
+  ["article", "edition", "category"].forEach((section) => {
+    const sectionElement = $(`#${section}Fields`);
+    sectionElement?.querySelectorAll("input, textarea, select, button").forEach((control) => {
+      control.disabled = section !== type;
+    });
+  });
+
   $("#dialogTitle").textContent =
     type === "article"
       ? item.id
@@ -588,6 +596,8 @@ $$(".uploadBtn").forEach((button) => {
     }
 
     const formData = new FormData();
+    const bucket = fileInput.id === "editionPdfFile" ? "editions" : "actualites";
+    formData.append("bucket", bucket);
     formData.append("file", file);
 
     button.disabled = true;
