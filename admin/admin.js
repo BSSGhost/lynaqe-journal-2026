@@ -102,6 +102,81 @@ function notice(message) {
   setTimeout(() => (element.hidden = true), 5000);
 }
 
+// ---- Connexion administrateur ----
+$("#loginForm")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const form = event.currentTarget;
+  const passwordInput = $("#adminPassword");
+  const errorElement = $("#loginError");
+  const button = form.querySelector('button[type="submit"]');
+
+  errorElement.textContent = "";
+  $("#loginInfo").textContent = "";
+
+  const password = passwordInput?.value || "";
+  if (!password) {
+    errorElement.textContent = "Veuillez saisir le mot de passe administrateur.";
+    passwordInput?.focus();
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "Connexion en cours…";
+
+  try {
+    await api("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+      handleAuth: false,
+    });
+
+    // Le navigateur conserve automatiquement le cookie HttpOnly reçu du serveur.
+    const state = await checkSession();
+    if (state !== "authenticated") {
+      throw new ApiError(
+        "Le serveur a accepté le mot de passe, mais la session n'a pas pu être confirmée. Réessayez.",
+        401,
+      );
+    }
+
+    passwordInput.value = "";
+    showApp();
+    await loadDashboard();
+    await loadSettings();
+  } catch (error) {
+    errorElement.textContent = error.message || "Connexion impossible. Réessayez.";
+    passwordInput?.focus();
+    passwordInput?.select();
+  } finally {
+    button.disabled = false;
+    button.textContent = "Accéder à l'espace rédaction";
+  }
+});
+
+$("#togglePassword")?.addEventListener("click", () => {
+  const input = $("#adminPassword");
+  const button = $("#togglePassword");
+  if (!input || !button) return;
+  const visible = input.type === "password";
+  input.type = visible ? "text" : "password";
+  button.textContent = visible ? "Masquer" : "Afficher";
+  button.setAttribute("aria-pressed", String(visible));
+  button.setAttribute(
+    "aria-label",
+    visible ? "Masquer le mot de passe" : "Afficher le mot de passe",
+  );
+});
+
+$("#logoutBtn")?.addEventListener("click", async () => {
+  try {
+    await api("/api/auth/logout", { method: "POST", handleAuth: false });
+  } catch (_) {
+    // Même si la requête échoue, l'interface revient à l'écran de connexion.
+  }
+  showLogin("Vous êtes déconnecté.");
+});
+
 // ---- Navigation ----
 
 function showPage(page) {
